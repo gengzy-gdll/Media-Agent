@@ -57,3 +57,4 @@ Media-Agent/
 - Issue 需说明目标、验收条件和相关伦理风险。
 - 不在仓库提交 API 密钥、真实用户身份信息或未经授权的对话记录。
 - 提交前完成自测，并在 PR 中说明测试方式。
+- 两位 worker 的职责边界、环境和交付流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
