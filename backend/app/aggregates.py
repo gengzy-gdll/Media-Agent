@@ -1,0 +1,494 @@
+"""统计、画像、周报与历史聚合（v2：账户体系 + 两立场 + 笃定度）。
+
+口径：
+- 群体统计只计入数据权限“统计”开启的已完成会话；
+- 样本少于 STAT_MIN_SAMPLE 时不展示百分比（threshold_met=False），只输出计数；
+- 分组统计（年龄段）同样受样本门槛约束，且仅统计填写了年龄段的用户；
+- 个人画像/周报基于本人被保留的判断记录（历史或统计权限至少其一）。
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session as DBSession
+
+from . import config
+from .models import (
+    Consent,
+    Debate,
+    DebateMessage,
+    DebateParticipant,
+    LobbyEntry,
+    Message,
+    Notification,
+    Opinion,
+    SessionRecord,
+    Topic,
+    User,
+    utcnow,
+)
+
+AGE_GROUPS = ("18-22", "23-30", "31-45", "46+")
+CERTAINTY_LABELS = {
+    "more_certain": "更笃定自身立场",
+    "no_change": "没什么变化",
+    "understand_other": "更能理解对方立场",
+}
+
+
+def consented_session_ids(db: DBSession) -> list[str]:
+    return list(
+        db.execute(
+            select(SessionRecord.id)
+            .join(Consent, Consent.user_id == SessionRecord.user_id)
+            .where(
+                SessionRecord.finished_at.is_not(None),
+                Consent.allow_stats.is_(True),
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+def _distribution_rows(sessions: list[SessionRecord]) -> dict:
+    initial: dict[str, int] = {}
+    final: dict[str, int] = {}
+    switched = 0
+    certainty = {"more_certain": 0, "no_change": 0, "understand_other": 0}
+    judged_final = [s for s in sessions if s.final_stance]
+    for s in sessions:
+        if s.initial_stance:
+            initial[s.initial_stance] = initial.get(s.initial_stance, 0) + 1
+        if s.final_stance:
+            final[s.final_stance] = final.get(s.final_stance, 0) + 1
+        if s.changed:
+            switched += 1
+        if s.certainty_shift in certainty:
+            certainty[s.certainty_shift] += 1
+    minority_count = 0
+    if judged_final:
+        counts = [final.get(s.final_stance, 0) for s in judged_final]
+        min_count = min(counts)
+        minority_count = sum(1 for c in counts if c == min_count)
+    return {
+        "n": len(sessions),
+        "threshold_met": len(sessions) >= config.STAT_MIN_SAMPLE,
+        "initial": initial,
+        "final": final,
+        "switched": switched,
+        "no_judgment": sum(1 for s in sessions if not s.final_stance),
+        "minority_count": minority_count,
+        "certainty": certainty,
+    }
+
+
+def topic_distribution(db: DBSession, topic_id: str, group_by: str | None = None) -> dict:
+    sessions = (
+        db.query(SessionRecord)
+        .filter(
+            SessionRecord.topic_id == topic_id,
+            SessionRecord.finished_at.is_not(None),
+            SessionRecord.id.in_(consented_session_ids(db)),
+        )
+        .all()
+    )
+    result = {"topic_id": topic_id, "min_sample": config.STAT_MIN_SAMPLE, "overall": _distribution_rows(sessions)}
+    if group_by == "age_group":
+        users = {u.id: u for u in db.query(User).filter(User.age_group != "").all()}
+        groups: dict[str, list[SessionRecord]] = {}
+        for s in sessions:
+            u = users.get(s.user_id)
+            if u is not None:
+                groups.setdefault(u.age_group, []).append(s)
+        result["groups"] = [
+            {"group": g, **_distribution_rows(rows)} for g, rows in sorted(groups.items())
+        ]
+    return result
+
+
+def related_topics(db: DBSession, topic: Topic) -> list[dict]:
+    ids = topic.related_topic_ids or []
+    if not ids:
+        return []
+    rows = db.query(Topic).filter(Topic.id.in_(ids), Topic.status == "published").all()
+    return [{"id": t.id, "title": t.title, "summary": t.summary, "domain": t.domain} for t in rows]
+
+
+def topic_opinions(db: DBSession, topic_id: str, limit: int = 10) -> list[dict]:
+    rows = (
+        db.query(Opinion)
+        .filter(Opinion.topic_id == topic_id, Opinion.status == "visible")
+        .order_by(Opinion.likes.desc(), Opinion.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    users = {u.id: u for u in db.query(User).filter(User.id.in_([o.user_id for o in rows] or [0])).all()}
+    return [
+        {
+            "id": o.id,
+            "content": o.content,
+            "likes": o.likes,
+            "author_nickname": (users.get(o.user_id).nickname if users.get(o.user_id) else ""),
+            "created_at": o.created_at.isoformat(),
+        }
+        for o in rows
+    ]
+
+
+def my_opinions(db: DBSession, user_id: int) -> list[dict]:
+    rows = (
+        db.query(Opinion)
+        .filter(Opinion.user_id == user_id)
+        .order_by(Opinion.created_at.desc())
+        .all()
+    )
+    topic_titles = {
+        t.id: t.title for t in db.query(Topic).filter(Topic.id.in_([o.topic_id for o in rows] or ["-"])).all()
+    }
+    return [
+        {
+            "id": o.id,
+            "topic_id": o.topic_id,
+            "topic_title": topic_titles.get(o.topic_id, o.topic_id),
+            "content": o.content,
+            "likes": o.likes,
+            "status": o.status,
+            "created_at": o.created_at.isoformat(),
+        }
+        for o in rows
+    ]
+
+
+def weekly_report(db: DBSession, user_id: int) -> dict:
+    now = utcnow()
+    since = now - timedelta(days=7)
+    sessions = (
+        db.query(SessionRecord)
+        .filter(
+            SessionRecord.user_id == user_id,
+            SessionRecord.finished_at.is_not(None),
+            SessionRecord.finished_at >= since,
+        )
+        .all()
+    )
+    debate_ids = [
+        p.debate_id
+        for p in db.query(DebateParticipant)
+        .filter(DebateParticipant.user_id == user_id, DebateParticipant.kind == "user")
+        .all()
+    ]
+    debates_finished = 0
+    if debate_ids:
+        debates_finished = (
+            db.query(Debate).filter(Debate.id.in_(debate_ids), Debate.status == "finished").count()
+        )
+
+    judged = [s for s in sessions if s.final_stance]
+    minority_times = 0
+    for s in judged:
+        same = (
+            db.query(SessionRecord)
+            .filter(
+                SessionRecord.topic_id == s.topic_id,
+                SessionRecord.finished_at.is_not(None),
+                SessionRecord.user_id == user_id,
+            )
+            .all()
+        )
+        counts: dict[str, int] = {}
+        for row in same:
+            if row.final_stance:
+                counts[row.final_stance] = counts.get(row.final_stance, 0) + 1
+        if counts:
+            min_count = min(counts.values())
+            if counts.get(s.final_stance, 0) == min_count and min_count < max(counts.values()):
+                minority_times += 1
+
+    topics_seen = sorted({s.topic_id for s in sessions})
+    days_active = len({s.finished_at.date().isoformat() for s in sessions})
+    unchanged = [s for s in judged if not s.changed]
+    return {
+        "participated": len(sessions),
+        "switched": sum(1 for s in sessions if s.changed),
+        "minority_times": minority_times,
+        "debates_finished": debates_finished,
+        "topics_seen": topics_seen,
+        "days_active": days_active,
+        "window_days": 7,
+        "certainty_more": sum(1 for s in unchanged if s.certainty_shift == "more_certain"),
+        "certainty_understand": sum(1 for s in unchanged if s.certainty_shift == "understand_other"),
+    }
+
+
+def personal_profile(db: DBSession, user_id: int) -> dict:
+    """人物画像：基于本人被保留的判断与辩论记录。"""
+    sessions = (
+        db.query(SessionRecord)
+        .filter(SessionRecord.user_id == user_id, SessionRecord.finished_at.is_not(None))
+        .all()
+    )
+    parts = (
+        db.query(DebateParticipant)
+        .filter(DebateParticipant.user_id == user_id, DebateParticipant.kind == "user")
+        .all()
+    )
+    debate_ids = [p.debate_id for p in parts]
+    debates_finished = 0
+    debate_switched = 0
+    if debate_ids:
+        finished = (
+            db.query(Debate)
+            .filter(Debate.id.in_(debate_ids), Debate.status == "finished")
+            .all()
+        )
+        debates_finished = len(finished)
+        by_debate = {p.debate_id: p for p in parts}
+        debate_switched = sum(
+            1
+            for d in finished
+            if by_debate.get(d.id) and by_debate[d.id].stance_after and by_debate[d.id].stance_after != by_debate[d.id].stance
+        )
+
+    judged = [s for s in sessions if s.final_stance]
+    n = len(judged)
+    switched = sum(1 for s in judged if s.changed)
+    minority_times = 0
+    final_counts: dict[str, int] = {}
+    for s in judged:
+        final_counts[s.final_stance] = final_counts.get(s.final_stance, 0) + 1
+    if n:
+        min_count = min(final_counts.values())
+        minority_times = sum(1 for s in judged if final_counts.get(s.final_stance, 0) == min_count and min_count < max(final_counts.values()))
+    unchanged = [s for s in judged if not s.changed]
+    certainty_recorded = [s for s in unchanged if s.certainty_shift]
+    certainty_rate = (
+        sum(1 for s in certainty_recorded if s.certainty_shift == "more_certain") / len(certainty_recorded)
+        if certainty_recorded
+        else None
+    )
+
+    domain_ids = sorted({s.topic_id for s in sessions})
+    domain_counts: dict[str, int] = {}
+    if domain_ids:
+        for t in db.query(Topic).filter(Topic.id.in_(domain_ids)).all():
+            domain_counts[t.domain] = domain_counts.get(t.domain, 0) + 1
+    days_active = len({s.finished_at.date().isoformat() for s in sessions})
+    support_share = final_counts.get("support", 0) / n if n else None
+
+    switch_rate = switched / n if n else None
+    minority_rate = minority_times / n if n else None
+    title = _profile_title(n, debates_finished, switch_rate, minority_rate, certainty_rate, days_active)
+
+    return {
+        "participated": len(sessions),
+        "switched": switched,
+        "switch_rate": round(switch_rate, 2) if switch_rate is not None else None,
+        "minority_times": minority_times,
+        "minority_rate": round(minority_rate, 2) if minority_rate is not None else None,
+        "certainty_rate": round(certainty_rate, 2) if certainty_rate is not None else None,
+        "certainty_recorded": len(certainty_recorded),
+        "debates_finished": debates_finished,
+        "debate_switched": debate_switched,
+        "days_active": days_active,
+        "domain_counts": domain_counts,
+        "final_stances": final_counts,
+        "support_share": round(support_share, 2) if support_share is not None else None,
+        "title": title,
+    }
+
+
+def _profile_title(
+    n_judged: int,
+    debates: int,
+    switch_rate: float | None,
+    minority_rate: float | None,
+    certainty_rate: float | None,
+    days_active: int,
+) -> str:
+    if n_judged == 0 and debates == 0:
+        return "暂无判断记录"
+    if switch_rate is not None and switch_rate >= 0.5:
+        return "较多修正立场"
+    if minority_rate is not None and minority_rate >= 0.5:
+        return "常持少数立场"
+    if certainty_rate is not None and certainty_rate >= 0.6:
+        return "立场更趋笃定"
+    if switch_rate == 0 and n_judged >= 2:
+        return "立场稳定"
+    if days_active >= 3:
+        return "活跃用户"
+    return "参与度一般"
+
+
+def my_sessions_history(db: DBSession, user_id: int) -> list[dict]:
+    sessions = (
+        db.query(SessionRecord)
+        .filter(SessionRecord.user_id == user_id)
+        .order_by(SessionRecord.created_at.desc())
+        .all()
+    )
+    topics = {
+        t.id: t
+        for t in db.query(Topic).filter(Topic.id.in_([s.topic_id for s in sessions] or ["-"])).all()
+    }
+    return [
+        {
+            "id": s.id,
+            "topic_id": s.topic_id,
+            "topic_title": topics[s.topic_id].title if s.topic_id in topics else s.topic_id,
+            "domain": topics[s.topic_id].domain if s.topic_id in topics else "",
+            "initial_stance": s.initial_stance,
+            "final_stance": s.final_stance,
+            "changed": s.changed,
+            "certainty_shift": s.certainty_shift,
+            "certainty_label": CERTAINTY_LABELS.get(s.certainty_shift, ""),
+            "rounds_used": s.rounds_used,
+            "max_rounds": s.max_rounds,
+            "state": s.state,
+            "finished": s.finished_at is not None,
+            "created_at": s.created_at.isoformat(),
+        }
+        for s in sessions
+    ]
+
+
+def my_debates_history(db: DBSession, user_id: int, include_messages: bool = True) -> list[dict]:
+    parts = (
+        db.query(DebateParticipant)
+        .filter(DebateParticipant.user_id == user_id, DebateParticipant.kind == "user")
+        .all()
+    )
+    if not parts:
+        return []
+    debates = (
+        db.query(Debate)
+        .filter(Debate.id.in_([p.debate_id for p in parts]))
+        .order_by(Debate.created_at.desc())
+        .all()
+    )
+    topics = {
+        t.id: t for t in db.query(Topic).filter(Topic.id.in_([d.topic_id for d in debates] or ["-"])).all()
+    }
+    by_id = {p.debate_id: p for p in parts}
+    items = []
+    for d in debates:
+        p = by_id[d.id]
+        opponent = (
+            db.query(DebateParticipant)
+            .filter(DebateParticipant.debate_id == d.id, DebateParticipant.side != p.side)
+            .first()
+        )
+        msgs = []
+        if include_messages:
+            rows = (
+                db.query(DebateMessage)
+                .filter(DebateMessage.debate_id == d.id)
+                .order_by(DebateMessage.id.asc())
+                .all()
+            )
+            msgs = [
+                {
+                    "side": m.side,
+                    "kind": m.kind,
+                    "content": m.content,
+                    "round_no": m.round_no,
+                    "created_at": m.created_at.isoformat(),
+                }
+                for m in rows
+            ]
+        items.append(
+            {
+                "id": d.id,
+                "topic_id": d.topic_id,
+                "topic_title": topics[d.topic_id].title if d.topic_id in topics else d.topic_id,
+                "domain": topics[d.topic_id].domain if d.topic_id in topics else "",
+                "mode": d.mode,
+                "status": d.status,
+                "end_reason": d.end_reason,
+                "my_side": p.side,
+                "stance": p.stance,
+                "stance_after": p.stance_after,
+                "certainty_after": p.certainty_after,
+                "certainty_label": CERTAINTY_LABELS.get(p.certainty_after, ""),
+                "opponent_nickname": opponent.nickname if opponent else "",
+                "opponent_kind": opponent.kind if opponent else "",
+                "opponent_stance": opponent.stance if opponent else "",
+                "rounds": {
+                    "mine": db.query(DebateMessage)
+                    .filter(DebateMessage.debate_id == d.id, DebateMessage.side == p.side, DebateMessage.kind == "user")
+                    .count(),
+                },
+                "messages": msgs,
+                "created_at": d.created_at.isoformat(),
+            }
+        )
+    return items
+
+
+def purge_user_data(db: DBSession, user_id: int) -> dict:
+    """删除某用户的全部个人记录。"""
+    sessions = db.query(SessionRecord).filter(SessionRecord.user_id == user_id).all()
+    session_ids = [s.id for s in sessions]
+    msg_deleted = 0
+    if session_ids:
+        msg_deleted = (
+            db.query(Message)
+            .filter(Message.session_id.in_(session_ids))
+            .delete(synchronize_session=False)
+        )
+        db.query(SessionRecord).filter(SessionRecord.user_id == user_id).delete(
+            synchronize_session=False
+        )
+    parts = (
+        db.query(DebateParticipant)
+        .filter(DebateParticipant.user_id == user_id, DebateParticipant.kind == "user")
+        .all()
+    )
+    debate_ids = [p.debate_id for p in parts]
+    dm_deleted = 0
+    debates_deleted = 0
+    if debate_ids:
+        dm_deleted = (
+            db.query(DebateMessage)
+            .filter(DebateMessage.debate_id.in_(debate_ids))
+            .delete(synchronize_session=False)
+        )
+        db.query(DebateParticipant).filter(DebateParticipant.debate_id.in_(debate_ids)).delete(
+            synchronize_session=False
+        )
+        debates_deleted = (
+            db.query(Debate).filter(Debate.id.in_(debate_ids)).delete(synchronize_session=False)
+        )
+    lobby_deleted = (
+        db.query(LobbyEntry).filter(LobbyEntry.user_id == user_id).delete(synchronize_session=False)
+    )
+    opinions_deleted = (
+        db.query(Opinion).filter(Opinion.user_id == user_id).delete(synchronize_session=False)
+    )
+    notifications_deleted = (
+        db.query(Notification)
+        .filter(Notification.user_id == user_id)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {
+        "sessions": len(session_ids),
+        "messages": msg_deleted,
+        "debates": debates_deleted,
+        "debate_messages": dm_deleted,
+        "lobby": lobby_deleted,
+        "opinions": opinions_deleted,
+        "notifications": notifications_deleted,
+    }
+
+
+def count_waiting_lobby(db: DBSession, topic_id: str) -> int:
+    return (
+        db.query(func.count(LobbyEntry.id))
+        .filter(LobbyEntry.topic_id == topic_id, LobbyEntry.status == "waiting")
+        .scalar()
+        or 0
+    )
