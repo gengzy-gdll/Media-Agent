@@ -172,6 +172,8 @@
     const hash = location.hash || "#/";
     const parts = hash.replace(/^#\//, "").split("/");
     const base = parts[0] || "";
+    document.body.dataset.theme =
+      base === "debates" || base === "debate" ? "river" : base === "" ? "garden" : "";
     if (!S.user && base !== "auth") {
       if (base !== "") location.hash = "#/auth";
       pageAuth();
@@ -1209,7 +1211,7 @@
         <div>
           <div class="card">
             <h3 class="card-title">关于这些数据</h3>
-            <p class="muted">群体分布只统计开启「统计」权限的已完成判断；样本不足时不展示百分比，避免反推个体。</p>
+            <p class="muted">群体分布只统计开启数据权限的已完成判断；样本不足时不展示百分比，避免反推个体。</p>
             <p class="muted">人物画像与周报由你保留的记录生成，只对你可见；权限可在「我的-设置」随时关闭并清除。</p>
             <a class="btn btn-sm btn-ghost" href="#/me" style="margin-top:8px">调整数据权限</a>
           </div>
