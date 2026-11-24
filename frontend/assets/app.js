@@ -172,8 +172,8 @@
     const hash = location.hash || "#/";
     const parts = hash.replace(/^#\//, "").split("/");
     const base = parts[0] || "";
-    document.body.dataset.theme =
-      base === "debates" || base === "debate" ? "river" : base === "" ? "garden" : "";
+    const themeMap = { "": "garden", debates: "river", debate: "river", stats: "teal", admin: "amber" };
+    document.body.dataset.theme = themeMap[base] || "";
     if (!S.user && base !== "auth") {
       if (base !== "") location.hash = "#/auth";
       pageAuth();
@@ -202,7 +202,7 @@
     const topics = await API.topics();
     $app().innerHTML = `
       <div class="hero">
-        <h1>空谷传响</h1>
+        <h1>万壑争鸣</h1>
       </div>
       <div class="topic-grid">
         ${topics.map((t) => topicCardHtml(t)).join("")}
@@ -723,7 +723,7 @@
 
     $app().innerHTML = `
       <div class="page-head display">
-        <h2 class="page-title display">哀转久绝</h2>
+        <h2 class="page-title display">空谷传响</h2>
       </div>
       <div class="card">
         <h3 class="card-title">选择议题与你的立场</h3>
@@ -1154,8 +1154,8 @@
       </div>`;
 
     $app().innerHTML = `
-      <div class="page-head">
-        <h2 class="page-title">数据统计</h2>
+      <div class="page-head display">
+        <h2 class="page-title display">数据统计</h2>
         ${mine.note ? `<div class="notice">※ ${esc(mine.note)}</div>` : ""}
       </div>
 
@@ -1488,8 +1488,8 @@
     const statusChip = { published: "chip-support", draft: "chip", offline: "chip-oppose" };
 
     $app().innerHTML = `
-      <div class="page-head">
-        <h2 class="page-title">议题管理</h2>
+      <div class="page-head display">
+        <h2 class="page-title display">议题管理</h2>
         <p class="page-sub">议题须经人工审核后发布；下线与操作均记录日志。</p>
       </div>
 

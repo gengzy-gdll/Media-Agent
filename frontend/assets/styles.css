@@ -7,14 +7,14 @@
   /* 纸与墨 */
   --paper: #f7faf1;
   --paper-2: #eff4e6;
-  --card: rgba(255, 255, 255, 0.82);
+  --card: rgba(255, 255, 255, 0.93);
   --card-solid: #fffefb;
   --line: #dde8d2;
-  --line-strong: #c4d8b4;
+  --line-strong: #b3cba1;
 
   /* 文字 */
-  --text: #2a4232;
-  --text-dim: #5e7a62;
+  --text: #1f3326;
+  --text-dim: #4d6552;
   --text-faint: #8ba48c;
 
   /* 叶色 */
@@ -34,6 +34,7 @@
   --danger: #b5544a;
 
   /* 主题可替换的语义色（默认：藤蔓画廊绿） */
+  --bar-bg: rgba(250, 252, 244, 0.82);
   --accent: #3f7d4e;
   --accent-2: #55925d;
   --accent-rgb: 76, 140, 92;
@@ -133,7 +134,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
   z-index: 50;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  background: rgba(250, 252, 244, 0.82);
+  background: var(--bar-bg);
   border-bottom: 1px solid var(--line);
 }
 .topbar-inner {
@@ -147,8 +148,20 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 }
 .brand { display: flex; align-items: center; gap: 11px; color: var(--green-deep); }
 .brand:hover { text-decoration: none; }
-.brand-logo { width: 36px; height: 36px; object-fit: contain; display: block; }
-.brand-text-img { height: 34px; width: auto; display: block; }
+.brand-logo {
+  width: 38px; height: 38px; display: block; flex: none;
+  background: var(--green-deep);
+  -webkit-mask: url("/assets/logo-mask.png") center / contain no-repeat;
+  mask: url("/assets/logo-mask.png") center / contain no-repeat;
+  transition: background-color .3s;
+}
+.brand-text-img {
+  height: 30px; width: 104px; display: block; flex: none;
+  background: var(--green-deep);
+  -webkit-mask: url("/assets/logo-text-mask.png") center / contain no-repeat;
+  mask: url("/assets/logo-text-mask.png") center / contain no-repeat;
+  transition: background-color .3s;
+}
 .brand-mark {
   width: 36px; height: 36px;
   display: grid; place-items: center;
@@ -259,7 +272,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 
 /* ---------- 通用 ---------- */
 .page-head { margin: 8px 0 26px; }
-.page-head.display { margin-top: 120px; }
+.page-head.display { margin-top: 78px; }
 .page-kicker {
   font-family: var(--serif);
   color: var(--gold);
@@ -518,7 +531,7 @@ label.field span { display: block; font-size: 12.5px; color: var(--text-dim); ma
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
 /* ---------- 首页 · 议题广场 ---------- */
-.hero { padding: 120px 0 30px; position: relative; }
+.hero { padding: 78px 0 30px; position: relative; }
 .hero-line {
   font-family: var(--serif);
   color: var(--text-faint);
@@ -887,9 +900,10 @@ body[data-theme="river"] {
   --paper-2: #e9f0f6;
   --line: #d6e3ee;
   --line-strong: #b9cfe0;
-  --text: #1f3a52;
-  --text-dim: #4f6b84;
-  --text-faint: #86a0b5;
+  --bar-bg: rgba(243, 248, 252, 0.86);
+  --text: #16304a;
+  --text-dim: #435d75;
+  --text-faint: #7a93a9;
   --green: #3a6f9e;
   --green-bright: #4f86b8;
   --green-deep: #234a70;
@@ -910,3 +924,65 @@ body[data-theme="river"] {
 }
 body[data-theme="river"] .bg-wash { display: none; }
 body[data-theme="river"] .vine { display: none; }
+
+/* 数据统计：青碧 · 众流归潭 */
+body[data-theme="teal"] {
+  --bar-bg: rgba(240, 248, 247, 0.86);
+  --paper: #f2f8f7;
+  --paper-2: #e6f0ee;
+  --line: #cfe2df;
+  --line-strong: #accbc5;
+  --text: #173a37;
+  --text-dim: #3f6360;
+  --text-faint: #73938f;
+  --green: #2f7d78;
+  --green-bright: #4a9892;
+  --green-deep: #1f5c58;
+  --green-mist: #dfeeea;
+  --green-soft: #a3cfc9;
+  --leaf: #3d8a84;
+  --ok: #2f7d78;
+  --support: #2f7d78;
+  --accent: #2f7d78;
+  --accent-2: #4a9892;
+  --accent-rgb: 47, 125, 120;
+  --accent-dark-rgb: 31, 92, 88;
+  --shadow-rgb: 23, 58, 55;
+  --soft-rgb: 163, 207, 201;
+  --shadow: 0 14px 38px rgba(23, 58, 55, 0.14);
+  --shadow-soft: 0 6px 18px rgba(23, 58, 55, 0.10);
+  background: #eef6f4 url("/assets/bg-teal.jpg") no-repeat bottom center / 100% auto;
+}
+body[data-theme="teal"] .bg-wash,
+body[data-theme="teal"] .vine { display: none; }
+
+/* 议题管理：暖赭 · 书案审阅 */
+body[data-theme="amber"] {
+  --bar-bg: rgba(252, 248, 242, 0.86);
+  --paper: #faf5ec;
+  --paper-2: #f1e9da;
+  --line: #e6d9c4;
+  --line-strong: #d1b994;
+  --text: #3d2a1c;
+  --text-dim: #6a523f;
+  --text-faint: #8f7b66;
+  --green: #a25a36;
+  --green-bright: #b86f49;
+  --green-deep: #7a3f22;
+  --green-mist: #f3e6d8;
+  --green-soft: #e0c3a6;
+  --leaf: #b06a45;
+  --ok: #3f7d4e;
+  --support: #a25a36;
+  --accent: #a25a36;
+  --accent-2: #b86f49;
+  --accent-rgb: 162, 90, 54;
+  --accent-dark-rgb: 122, 63, 34;
+  --shadow-rgb: 61, 42, 28;
+  --soft-rgb: 224, 195, 166;
+  --shadow: 0 14px 38px rgba(61, 42, 28, 0.14);
+  --shadow-soft: 0 6px 18px rgba(61, 42, 28, 0.10);
+  background: #f8f1e6 url("/assets/bg-amber.jpg") no-repeat bottom right / 100% auto;
+}
+body[data-theme="amber"] .bg-wash,
+body[data-theme="amber"] .vine { display: none; }
