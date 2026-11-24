@@ -105,6 +105,130 @@ def create_draft_topic(
     return {"id": topic.id, "status": topic.status}
 
 
+@router.get("/topics/{topic_id}")
+def get_topic_detail(
+    topic_id: str,
+    db: DBSession = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
+):
+    """管理员读取议题完整内容（任意状态），供编辑表单预填。"""
+    t = db.get(Topic, topic_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="议题不存在")
+    sources = db.query(Source).filter(Source.topic_id == topic_id).order_by(Source.id.asc()).all()
+    return {
+        "id": t.id,
+        "title": t.title,
+        "domain": t.domain,
+        "summary": t.summary,
+        "epigraph": t.epigraph or "",
+        "context": t.context,
+        "facts": t.facts or [],
+        "opinions": t.opinions or [],
+        "hypotheses": t.hypotheses or [],
+        "stakeholders": t.stakeholders or [],
+        "options": t.options or [],
+        "stance_opposites": t.stance_opposites or {},
+        "challenge_script": t.challenge_script or {},
+        "related_topic_ids": t.related_topic_ids or [],
+        "sources": [
+            {
+                "id": s.id.split("::", 1)[1] if "::" in s.id else s.id,
+                "title": s.title,
+                "url": s.url,
+                "source_type": s.source_type,
+                "verified": s.verified,
+                "checked_at": s.checked_at,
+                "note": s.note,
+            }
+            for s in sources
+        ],
+        "status": t.status,
+        "version": t.version,
+    }
+
+
+@router.put("/topics/{topic_id}")
+def update_topic(
+    topic_id: str,
+    body: dict,
+    db: DBSession = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """修改议题内容（含已发布议题）：保持原状态，版本号 +1，动作写入审核日志。"""
+    topic = db.get(Topic, topic_id)
+    if topic is None:
+        raise HTTPException(status_code=404, detail="议题不存在")
+    # 表单未覆盖的板块沿用现有内容，避免误清挑战脚本等后台数据
+    for key, default in (
+        ("facts", []),
+        ("opinions", []),
+        ("hypotheses", []),
+        ("stakeholders", []),
+        ("related_topic_ids", []),
+        ("stance_opposites", {}),
+        ("challenge_script", {}),
+        ("options", []),
+    ):
+        if key not in body:
+            body[key] = getattr(topic, key) or default
+    if "sources" not in body:
+        existing = db.query(Source).filter(Source.topic_id == topic_id).order_by(Source.id.asc()).all()
+        body["sources"] = [
+            {
+                "id": s.id.split("::", 1)[1] if "::" in s.id else s.id,
+                "title": s.title,
+                "url": s.url,
+                "source_type": s.source_type,
+                "verified": s.verified,
+                "checked_at": s.checked_at,
+                "note": s.note,
+            }
+            for s in existing
+        ]
+    try:
+        data = validate_topic_dict(body)
+    except TopicValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if data["id"] != topic_id:
+        raise HTTPException(status_code=422, detail="议题 id 不可修改")
+
+    new_version = topic.version + 1
+    topic.title = data["title"]
+    topic.domain = data["domain"]
+    topic.summary = data["summary"]
+    topic.epigraph = ""
+    topic.context = data["context"]
+    topic.facts = data["facts"]
+    topic.opinions = data["opinions"]
+    topic.hypotheses = data["hypotheses"]
+    topic.stakeholders = data["stakeholders"]
+    topic.options = data["options"]
+    topic.stance_opposites = data["stance_opposites"]
+    topic.challenge_script = data["challenge_script"]
+    topic.related_topic_ids = data["related_topic_ids"]
+    topic.version = new_version
+
+    if "sources" in body:
+        db.query(Source).filter(Source.topic_id == topic_id).delete(synchronize_session=False)
+        for s in data["sources"]:
+            db.add(
+                Source(
+                    id=f"{topic_id}::{s['id']}",
+                    topic_id=topic_id,
+                    title=s["title"],
+                    url=s["url"],
+                    source_type=s["source_type"],
+                    verified=s["verified"],
+                    checked_at=s["checked_at"],
+                    note=s["note"],
+                )
+            )
+    _log(db, topic_id, "edit", admin.username, f"修改议题内容，版本 v{new_version}")
+    db.commit()
+    return {"id": topic.id, "status": topic.status, "version": new_version}
+
+
 @router.post("/topics/{topic_id}/publish")
 def publish_topic(
     topic_id: str,

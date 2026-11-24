@@ -155,6 +155,9 @@ class TestAdminGate:
         u = register_user(client)
         assert client.get("/api/admin/topics", headers=u["headers"]).status_code == 403
         assert client.get("/api/admin/topics").status_code == 401  # 未登录
+        assert client.put(
+            "/api/admin/topics/x", json={"id": "x"}, headers=u["headers"]
+        ).status_code == 403
 
     def test_admin_can_manage_topics(self, client, admin):
         topics = client.get("/api/admin/topics", headers=admin["headers"]).json()
@@ -186,6 +189,32 @@ class TestAdminGate:
         )
         assert p.json()["status"] == "published"
         assert tid in [t["id"] for t in client.get("/api/topics").json()]
+
+        # 已发布议题可直接修改：状态保持发布，版本号 +1，写入审核日志
+        detail = client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()
+        assert detail["status"] == "published"
+        old_version = detail["version"]
+        e = client.put(
+            f"/api/admin/topics/{tid}",
+            json={"id": tid, "title": "修改后的标题", "domain": "daily", "summary": "测试草稿", "context": "修改后的内容"},
+            headers=admin["headers"],
+        )
+        assert e.status_code == 200, e.text
+        assert e.json()["status"] == "published"
+        assert e.json()["version"] == old_version + 1
+        pub = client.get(f"/api/topics/{tid}").json()
+        assert pub["title"] == "修改后的标题"
+        # 未提交的板块不被清空（挑战脚本沿用）
+        assert pub.get("challenge_script") or detail["challenge_script"]
+        logs = client.get("/api/admin/review-logs", headers=admin["headers"]).json()
+        assert "edit" in [l["action"] for l in logs if l["topic_id"] == tid]
+        # id 不可修改
+        e2 = client.put(
+            f"/api/admin/topics/{tid}",
+            json={"id": "other-id", "title": "x", "domain": "daily", "summary": "x", "context": "x"},
+            headers=admin["headers"],
+        )
+        assert e2.status_code == 422
 
         o = client.post(
             f"/api/admin/topics/{tid}/offline",

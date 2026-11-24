@@ -98,9 +98,7 @@ class TestProfileAndSettings:
         u = register_user(client)
         r = client.get("/api/me/settings", headers=u["headers"])
         body = r.json()
-        assert body["allow_history"] is True
-        assert body["allow_weekly"] is True
-        assert body["allow_stats"] is True
+        assert body["contribute"] is True
 
     def test_close_settings_purges(self, client, seeded_topics):
         u = register_user(client)
@@ -112,13 +110,18 @@ class TestProfileAndSettings:
         )
         f = client.post(f"/api/sessions/{sid}/finish", headers=u["headers"])
         assert f.json()["retention"]["history_saved"] is True
-        # 关闭历史权限 → 文本立即清理，判断记录保留（统计仍开）
-        r = client.patch("/api/me/settings", json={"allow_history": False}, headers=u["headers"])
+        # 单条权限关闭 → 文本与判断记录立即清理，不再计入群体统计
+        r = client.patch("/api/me/settings", json={"contribute": False}, headers=u["headers"])
         assert r.status_code == 200
+        assert r.json()["settings"]["contribute"] is False
         assert r.json()["purged"]["messages"] >= 1
-        # 再关统计 → 判断记录也删除
-        r2 = client.patch("/api/me/settings", json={"allow_stats": False}, headers=u["headers"])
-        assert r2.json()["purged"]["sessions"] == 1
+        assert r.json()["purged"]["sessions"] == 1
+        # 未开启数据权限时观点墙分享被程序拒绝
+        r2 = client.post(
+            f"/api/topics/{topic_id}/opinions", json={"content": "我的观点"},
+            headers=u["headers"],
+        )
+        assert r2.status_code == 422
 
     def test_notifications_flow(self, client, seeded_topics):
         """匹配成功应产生通知；全部已读后未读数归零。"""

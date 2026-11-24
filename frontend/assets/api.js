@@ -34,6 +34,7 @@
     store,
     get: (p) => request("GET", p),
     post: (p, b) => request("POST", p, b || {}),
+    put: (p, b) => request("PUT", p, b || {}),
     patch: (p, b) => request("PATCH", p, b || {}),
     del: (p) => request("DELETE", p),
 
@@ -103,6 +104,8 @@
     /* ---- 管理 ---- */
     adminTopics: () => api.get("/api/admin/topics"),
     adminCreateTopic: (body) => api.post("/api/admin/topics", body),
+    adminTopic: (id) => api.get(`/api/admin/topics/${id}`),
+    adminUpdateTopic: (id, body) => api.put(`/api/admin/topics/${id}`, body),
     adminPublish: (id, reviewer, note) => api.post(`/api/admin/topics/${id}/publish`, { reviewer, note }),
     adminOffline: (id, reviewer, reason) => api.post(`/api/admin/topics/${id}/offline`, { reviewer, reason }),
     adminHideOpinion: (id, reviewer, note) => api.post(`/api/admin/opinions/${id}/hide`, { reviewer, note }),

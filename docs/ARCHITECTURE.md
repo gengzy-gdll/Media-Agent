@@ -9,7 +9,7 @@
 ```text
 浏览器（frontend/，免构建 SPA，藤蔓画廊艺术风：浅绿纸感 + 藤蔓装饰）
   -> 前端：登录注册 / 议题广场 / 议题阅读 / 判断会话 / 群体反馈 /
-          辩论场（人机 + 人人匹配）/ 辩论房间 / 数据统计 / 我的（资料·设置·通知） / 议题管理(管理员)
+          辩论擂台（人机 + 人人匹配）/ 辩论房间 / 数据统计 / 我的（资料·设置·通知） / 议题管理(管理员)
   -> 后端 API（FastAPI）：认证、议题、会话、辩论、统计、我的、管理
        -> 认证（auth）：PBKDF2 口令散列、令牌签发与过期清理
        -> Agent 编排器（orchestrator）：状态机、提示词、轮数控制
@@ -78,7 +78,7 @@ initial_judgment（第一判断：支持/反对 + 理由）
 | GET | `/api/auth/me` | 当前用户与未读数 |
 | GET | `/api/health` | 健康检查（含是否配置模型） |
 | GET | `/api/topics?domain=` | 已上线议题（公开；登录后带参与标记） |
-| GET | `/api/topics/{id}` | 议题详情：引言/情境/事实/观点/假设/利益相关者/来源 |
+| GET | `/api/topics/{id}` | 议题详情：情境/事实/观点/假设/利益相关者/来源 |
 | GET/POST | `/api/topics/{id}/opinions` | 观点墙（浏览公开；分享需登录） |
 | POST | `/api/topics/opinions/{id}/like` | 观点点赞 |
 | POST | `/api/sessions` | 创建判断会话（需登录） |
@@ -116,7 +116,7 @@ initial_judgment（第一判断：支持/反对 + 理由）
 
 - `users` / `auth_tokens`：账户（用户名、口令散列、盐、昵称、年龄段、管理员位、通知偏好）与令牌。
 - `consents`：历史 / 周报 / 统计三项权限（**默认开放**），关闭即触发对应清理。
-- `topics` / `sources`：议题（含引言 epigraph、两项立场选项、对立映射、挑战脚本、状态、审核人、版本）与来源。
+- `topics` / `sources`：议题（含两项立场选项、对立映射、挑战脚本、状态、审核人、版本）与来源。
 - `sessions` / `messages`：判断会话与消息（含 initial/final 立场、changed、certainty_shift）；
   结束后按权限清理。
 - `debates` / `debate_participants` / `debate_messages`：辩论房间、双方（含 Agent）、消息与轮次；

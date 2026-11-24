@@ -1,4 +1,4 @@
-"""我的板块：个人资料、设置（数据权限默认开放 + 通知偏好）、消息提醒、删除记录。"""
+"""我的板块：个人资料、设置（单条数据权限开关 + 通知偏好）、消息提醒、删除记录。"""
 
 from __future__ import annotations
 
@@ -24,9 +24,8 @@ class ProfileIn(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    allow_history: bool | None = None
-    allow_weekly: bool | None = None
-    allow_stats: bool | None = None
+    # 单条数据权限开关：允许判断与观点匿名加入群体画像，并在本地生成个人统计与分析
+    contribute: bool | None = None
     notify_match: bool | None = None
     notify_turn: bool | None = None
     notify_topic: bool | None = None
@@ -49,18 +48,10 @@ def _consents(db: DBSession, user_id: int) -> Consent:
 def _settings_payload(db: DBSession, user: User) -> dict:
     row = _consents(db, user.id)
     return {
-        "allow_history": row.allow_history,
-        "allow_weekly": row.allow_weekly,
-        "allow_stats": row.allow_stats,
+        "contribute": row.allow_stats,
         "notify_match": user.notify_match,
         "notify_turn": user.notify_turn,
         "notify_topic": user.notify_topic,
-        "explanation": {
-            "allow_history": "保存你的对话与辩论文本，供你在数据统计栏目回看",
-            "allow_weekly": "生成个人周报与人物画像（参与度 / 改变次数 / 少数派次数 / 笃定度）",
-            "allow_stats": "把你的判断选项（不含文本）计入匿名群体统计",
-            "default_note": "以上权限默认开放，用于让统计与周报开箱即用；你可以随时关闭，关闭会立即删除对应数据。",
-        },
     }
 
 
@@ -152,12 +143,11 @@ def patch_settings(
     user: User = Depends(require_user),
 ):
     row = _consents(db, user.id)
-    if body.allow_history is not None:
-        row.allow_history = body.allow_history
-    if body.allow_weekly is not None:
-        row.allow_weekly = body.allow_weekly
-    if body.allow_stats is not None:
-        row.allow_stats = body.allow_stats
+    if body.contribute is not None:
+        # 单条开关同时控制文本保存、周报画像与匿名群体统计
+        row.allow_history = body.contribute
+        row.allow_weekly = body.contribute
+        row.allow_stats = body.contribute
     if body.notify_match is not None:
         user.notify_match = body.notify_match
     if body.notify_turn is not None:

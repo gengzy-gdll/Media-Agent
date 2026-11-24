@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session as DBSession
 from .. import guardrails
 from ..aggregates import consented_session_ids, topic_opinions
 from ..database import get_db
-from ..models import Opinion, SessionRecord, Source, Topic
+from ..models import Consent, Opinion, SessionRecord, Source, Topic
 from ..models import User
 from ..routers.deps import optional_user, require_user
 from ..serializers import topic_card, topic_payload
@@ -87,6 +87,9 @@ def share_opinion(
 ):
     """用户自愿把核心观点分享到观点墙（展示昵称，不展示账号）。"""
     topic = _get_published(db, topic_id)
+    consent = db.get(Consent, user.id)
+    if not (consent and consent.allow_stats):
+        raise HTTPException(status_code=422, detail="未开启数据权限，观点无法加入群体画像；可在「我的-设置」开启")
     try:
         content = guardrails.sanitize_user_input(body.content, max_chars=200)
     except guardrails.InputViolation as exc:

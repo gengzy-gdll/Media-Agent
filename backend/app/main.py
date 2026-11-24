@@ -34,8 +34,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Media-Agent API",
-    description="伦理话题媒体 Agent：议题 → 判断 → 反方挑战 → 重新判断 → 数据统计；支持人/机辩论匹配。",
+    title="回声",
+    description="议题判断与辩论平台。",
     version="2.0.0",
     lifespan=lifespan,
 )

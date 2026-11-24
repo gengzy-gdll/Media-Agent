@@ -2,17 +2,20 @@
   "id": "ai-proof",
   "title": "AI 完成的人类无法理解的数学证明，是否仍是科学进步？",
   "domain": "tech",
-  "epigraph": "当“验证”与“理解”分道扬镳，我们掌握的到底是真理，还是它的影子？",
   "summary": "AI 系统在 IMO 级别数学题上达到银牌水平，证明以形式化语言写成、机器可验证，但绝大多数人读不懂。“验证为真”与“人类理解”之间出现了裂缝。",
   "context": "2024 年 7 月，DeepMind 报告其系统 AlphaProof 与 AlphaGeometry 在国际数学奥林匹克（IMO）级别的 6 道题中解出 4 道，总分 28/42，达到银牌选手水平。AlphaProof 在形式化语言 Lean 中生成证明：每一步都可被计算机严格校验，但完整证明对绝大多数人（包括多数数学家）而言难以阅读。\n\n一种观点认为：只要验证为真，真理边界就扩大了，“我们知道这个事实，就是人类的进步”。另一种观点认为：科学共同体的进步还依赖可理解、可传承的知识形式，无人能读的证明对人类社会的直接价值有限。\n\n讨论焦点：当“验证”与“理解”分离时，什么才算科学进步？",
   "facts": [
     {
       "text": "2024 年 7 月，DeepMind 报告 AlphaProof 与 AlphaGeometry 在 IMO 级别题目上取得 28/42 分，达到银牌水平。",
-      "source_ids": ["s1"]
+      "source_ids": [
+        "s1"
+      ]
     },
     {
       "text": "AlphaProof 在形式化语言 Lean 中生成证明，证明步骤可被计算机验证。",
-      "source_ids": ["s1"]
+      "source_ids": [
+        "s1"
+      ]
     }
   ],
   "opinions": [
@@ -40,14 +43,32 @@
     }
   ],
   "stakeholders": [
-    {"role": "数学研究者", "interest": "哪些成果计入学科贡献、荣誉与资助分配"},
-    {"role": "学生与教育者", "interest": "“学会数学”意味着什么：验证能力还是理解能力"},
-    {"role": "AI 研究者", "interest": "里程碑的定义与资源投入方向"},
-    {"role": "公众", "interest": "对“机器懂了”的判断影响对 AI 的信任与预期"}
+    {
+      "role": "数学研究者",
+      "interest": "哪些成果计入学科贡献、荣誉与资助分配"
+    },
+    {
+      "role": "学生与教育者",
+      "interest": "“学会数学”意味着什么：验证能力还是理解能力"
+    },
+    {
+      "role": "AI 研究者",
+      "interest": "里程碑的定义与资源投入方向"
+    },
+    {
+      "role": "公众",
+      "interest": "对“机器懂了”的判断影响对 AI 的信任与预期"
+    }
   ],
   "options": [
-    {"key": "support", "label": "是，仍是进步", "description": "验证为真即扩大真理边界"},
-    {"key": "oppose", "label": "暂不算是", "description": "脱离人类理解的成果价值有限"}
+    {
+      "key": "support",
+      "label": "是，仍是进步"
+    },
+    {
+      "key": "oppose",
+      "label": "暂不算是"
+    }
   ],
   "stance_opposites": {
     "support": "oppose",
@@ -77,9 +98,12 @@
       "把你的主张推到极端：如果学科只认机器验证的结果，数学教育与荣誉体系会受到什么影响？"
     ]
   },
-  "related_topic_ids": ["scholarship-ai", "course-ai"],
+  "related_topic_ids": [
+    "scholarship-ai",
+    "course-ai"
+  ],
   "status": "published",
-  "version": 2,
+  "version": 3,
   "reviewer": "演示数据：按 docs/ETHICS.md 内容可靠性清单自查（非正式人工审核记录）",
   "review_note": "v2：立场简化为两项（是/暂不）；两条核心事实均指向已核验的官方来源。",
   "sources": [

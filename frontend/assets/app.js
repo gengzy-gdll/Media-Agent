@@ -1,6 +1,6 @@
 /* ============================================================
-   回声 · 伦理话题媒体 Agent — 主程序（v2）
-   页面：议题广场 / 议题阅读 / 判断会话 / 反馈 / 辩论场 / 辩论房间 /
+   回声 — 主程序（v2.2）
+   页面：议题广场 / 议题阅读 / 判断会话 / 反馈 / 辩论擂台 / 辩论房间 /
         数据统计 / 我的 / 登录注册 / 议题管理（仅管理员）
    ============================================================ */
 (function () {
@@ -125,13 +125,16 @@
   function renderNav() {
     const nav = document.getElementById("nav");
     const base = (location.hash || "#/").slice(2).split("/")[0];
-    const items = [
-      ["", "议题广场", "home"],
-      ["debates", "辩论场", "debates"],
-      ["stats", "数据统计", "stats"],
-    ];
-    if (S.user && S.user.is_admin) items.push(["admin", "议题管理", "admin"]);
-    items.push(["me", "我的", "me"]);
+    const items = [];
+    if (S.user) {
+      items.push(
+        ["", "议题广场", "home"],
+        ["debates", "辩论擂台", "debates"],
+        ["stats", "数据统计", "stats"],
+      );
+      if (S.user.is_admin) items.push(["admin", "议题管理", "admin"]);
+      items.push(["me", "我的", "me"]);
+    }
     nav.innerHTML = items
       .map(([path, label]) =>
         `<a class="nav-link ${base === path ? "active" : ""}" href="#/${path}">${label}</a>`)
@@ -169,6 +172,13 @@
     const hash = location.hash || "#/";
     const parts = hash.replace(/^#\//, "").split("/");
     const base = parts[0] || "";
+    if (!S.user && base !== "auth") {
+      if (base !== "") location.hash = "#/auth";
+      pageAuth();
+      renderNav();
+      window.scrollTo(0, 0);
+      return;
+    }
     const pages = {
       "": pageHome,
       topic: () => pageTopic(parts[1]),
@@ -190,15 +200,13 @@
     const topics = await API.topics();
     $app().innerHTML = `
       <div class="hero">
-        <div class="hero-line">ECHO · 伦理话题媒体</div>
-        <h1>阅读议题，检验你的判断</h1>
-        <p>使用流程：阅读议题材料 → 选择初始立场（支持 / 反对）并填写理由 → Agent 提出反方挑战并与你讨论 → 重新判断 → 查看全体用户的判断统计。</p>
+        <h1>空谷传响</h1>
       </div>
       <div class="topic-grid">
         ${topics.map((t) => topicCardHtml(t)).join("")}
       </div>
       <div class="notice blue" style="margin-top:26px">
-        全部议题均为课程演示情境。标注<span class="chip chip-warn" style="margin:0 4px">待核实</span>的来源尚未经人工核验，Agent 不会据此下确定性结论。
+        全部议题为课程演示情境；标注「待核实」的来源尚未经人工核验。
       </div>`;
     document.querySelectorAll(".topic-card").forEach((card) => {
       card.onclick = () => { location.hash = `#/topic/${card.dataset.id}`; };
@@ -212,7 +220,6 @@
       <div class="topic-card" data-id="${esc(t.id)}">
         <div class="domain">${esc(DOMAIN_NAMES[t.domain] || t.domain)}</div>
         <h3>${esc(t.title)}</h3>
-        ${t.epigraph ? `<div class="epigraph">${esc(t.epigraph)}</div>` : ""}
         <div class="summary">${esc(t.summary)}</div>
         <div class="meta">
           <span class="chip chip-violet">${(t.options || []).map((o) => esc(o.label)).join(" / ")}</span>
@@ -235,9 +242,8 @@
     $app().innerHTML = `
       <div class="read-wrap">
         <div class="read-head">
-          <div class="page-kicker">${esc(DOMAIN_NAMES[t.domain] || t.domain)} · 议题阅读</div>
+          <div class="page-kicker">${esc(DOMAIN_NAMES[t.domain] || t.domain)}</div>
           <h1>${esc(t.title)}</h1>
-          ${t.epigraph ? `<div class="read-epigraph">${esc(t.epigraph)}</div>` : ""}
         </div>
 
         <div class="layer">
@@ -283,7 +289,7 @@
 
         <div class="layer">
           <div class="layer-tag">选择你的立场</div>
-          <p class="muted">请选择一项立场并填写理由，理由将作为 Agent 反方讨论的起点。</p>
+          <p class="muted">请选择一项立场并填写理由。</p>
           <div class="stance-stage" id="stance-stage">${stanceStageHtml(t)}</div>
           <div id="reason-box" style="display:none">
             <label class="field"><span>你的理由（会被 Agent 认真对待）</span>
@@ -373,7 +379,6 @@
     return (topic.options || []).map((o) => `
       <div class="stance-card ${o.key} ${selected === o.key ? (o.key === "support" ? "selected-support" : "selected-oppose") : ""}" data-key="${esc(o.key)}">
         <div class="name">${esc(o.label)}</div>
-        <div class="desc">${esc(o.description || "")}</div>
       </div>`).join("");
   }
 
@@ -628,8 +633,7 @@
     $app().innerHTML = `
       <div class="read-wrap">
         <div class="page-head">
-          <div class="page-kicker">群体反馈</div>
-          <h2 class="page-title" style="font-size:26px">全体判断分布</h2>
+          <h2 class="page-title" style="font-size:26px">判断分布</h2>
         </div>
         <div class="card">
           <h3 class="card-title">议题分布 · ${esc(topic.title)}</h3>
@@ -716,25 +720,24 @@
     const cur = topics.find((t) => t.id === S.debatesTopic) || topics[0];
 
     $app().innerHTML = `
-      <div class="page-head">
-        <div class="page-kicker">辩论场</div>
-        <h2 class="page-title">小型观点辩论</h2>
-        <p class="page-sub">支持两种模式：人机辩论（即时开始，可设置强度与轮数）和人人辩论（进入匹配队列，优先匹配对立立场的用户）。</p>
+      <div class="page-head display">
+        <h2 class="page-title display">哀转久绝</h2>
       </div>
       <div class="card">
-        <h3 class="card-title">一、选择议题与你的立场</h3>
+        <h3 class="card-title">选择议题与你的立场</h3>
         <label class="field"><span>议题</span>
           <select id="deb-topic">
             ${topics.map((t) => `<option value="${esc(t.id)}" ${cur && t.id === cur.id ? "selected" : ""}>${esc(t.title)}</option>`).join("")}
           </select>
         </label>
-        <div class="stance-stage" id="deb-stance">${cur ? stanceStageHtml(cur, S.debatesStance) : ""}</div>
+        <div class="stance-stage compact" id="deb-stance">${cur ? stanceStageHtml(cur, S.debatesStance) : ""}</div>
       </div>
       <div class="grid grid-2" style="margin-top:18px">
-        <div class="card">
-          <h3 class="card-title">二（甲）· 人机辩论</h3>
-          <p class="muted">Agent 持对立立场，按所选强度自动回复；即时开始，可随时结束。</p>
-          <div class="session-controls">
+        <div class="card mode-card">
+          <div class="card-title-row">
+            <h3 class="card-title">人机辩论</h3>
+            <button class="btn btn-sm" id="agent-settings-toggle" type="button">⚙ 设置</button>
+            <div class="session-controls" id="agent-controls" style="display:none">
             <span class="intensity-pick">强度：
               <span class="seg" id="agent-intensity">
                 ${["gentle", "balanced", "sharp"].map((k) => `
@@ -746,13 +749,13 @@
                 ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === 3 ? "selected" : ""}>${n}</option>`).join("")}
               </select>
             </span>
+            </div>
           </div>
-          <button class="btn btn-primary btn-lg" id="btn-agent" style="margin-top:16px">开始人机辩论</button>
+          <button class="btn btn-primary btn-lg" id="btn-agent">开始人机辩论</button>
         </div>
-        <div class="card">
-          <h3 class="card-title">二（乙）· 人人辩论</h3>
-          <p class="muted">进入匹配队列，优先匹配持对立立场的用户；匹配成功后自动进入辩论房间。</p>
-          <button class="btn btn-primary btn-lg" id="btn-human" style="margin-top:16px">进入匹配队列</button>
+        <div class="card mode-card">
+          <h3 class="card-title">人人辩论</h3>
+          <button class="btn btn-primary btn-lg" id="btn-human">进入匹配队列</button>
           <div id="queue-area"></div>
         </div>
       </div>`;
@@ -761,6 +764,11 @@
     let agentIntensity = "balanced";
     const topicSel = document.getElementById("deb-topic");
     topicSel.onchange = () => { S.debatesTopic = topicSel.value; S.debatesStance = ""; pageDebates().catch(handleErr); };
+    const agentCtl = document.getElementById("agent-controls");
+    document.getElementById("agent-settings-toggle").onclick = () => {
+      const open = agentCtl.style.display === "none";
+      agentCtl.style.display = open ? "flex" : "none";
+    };
     const stageEl = document.getElementById("deb-stance");
     stageEl.querySelectorAll(".stance-card").forEach((card) => {
       card.onclick = () => {
@@ -925,7 +933,7 @@
         <div style="display:flex;gap:10px">
           <button class="btn" id="share-btn">分享到观点墙</button>
           <a class="btn btn-primary" href="#/stats">查看数据统计</a>
-          <a class="btn btn-ghost" href="#/debates">返回辩论场</a>
+          <a class="btn btn-ghost" href="#/debates">返回辩论擂台</a>
         </div>`;
     }
 
@@ -1145,8 +1153,7 @@
 
     $app().innerHTML = `
       <div class="page-head">
-        <div class="page-kicker">数据统计</div>
-        <h2 class="page-title">个人统计与群体分布</h2>
+        <h2 class="page-title">数据统计</h2>
         ${mine.note ? `<div class="notice">※ ${esc(mine.note)}</div>` : ""}
       </div>
 
@@ -1281,8 +1288,7 @@
 
     $app().innerHTML = `
       <div class="page-head">
-        <div class="page-kicker">我的</div>
-        <h2 class="page-title">个人资料与设置</h2>
+        <h2 class="page-title">我的</h2>
       </div>
       <div class="two-col">
         <div>
@@ -1299,14 +1305,9 @@
           </div>
 
           <div class="card">
-            <h3 class="card-title">数据权限（默认开放，可随时关闭）</h3>
-            <p class="faint" style="margin:0 0 8px">${esc(settings.explanation.default_note)}</p>
-            <div class="switch-row"><div class="info"><b>保存对话与辩论文本</b><p>${esc(settings.explanation.allow_history)}</p></div>
-              <label class="switch"><input type="checkbox" id="sw-history" ${settings.allow_history ? "checked" : ""} /><span class="track"></span></label></div>
-            <div class="switch-row"><div class="info"><b>生成周报与人物画像</b><p>${esc(settings.explanation.allow_weekly)}</p></div>
-              <label class="switch"><input type="checkbox" id="sw-weekly" ${settings.allow_weekly ? "checked" : ""} /><span class="track"></span></label></div>
-            <div class="switch-row"><div class="info"><b>计入匿名群体统计</b><p>${esc(settings.explanation.allow_stats)}</p></div>
-              <label class="switch"><input type="checkbox" id="sw-stats" ${settings.allow_stats ? "checked" : ""} /><span class="track"></span></label></div>
+            <h3 class="card-title">数据权限（默认开启）</h3>
+            <div class="switch-row"><div class="info"><b>加入群体画像与个人分析</b><p>允许你的判断与观点以匿名方式加入群体画像，并在本地为你生成个人统计与分析。</p></div>
+              <label class="switch"><input type="checkbox" id="sw-contribute" ${settings.contribute ? "checked" : ""} /><span class="track"></span></label></div>
           </div>
 
           <div class="card">
@@ -1365,9 +1366,7 @@
         } catch (e) { handleErr(e); el.checked = !el.checked; }
       };
     };
-    bindSetting("sw-history", (v) => ({ allow_history: v }));
-    bindSetting("sw-weekly", (v) => ({ allow_weekly: v }));
-    bindSetting("sw-stats", (v) => ({ allow_stats: v }));
+    bindSetting("sw-contribute", (v) => ({ contribute: v }));
     bindSetting("sw-match", (v) => ({ notify_match: v }));
     bindSetting("sw-turn", (v) => ({ notify_turn: v }));
     bindSetting("sw-topic", (v) => ({ notify_topic: v }));
@@ -1488,9 +1487,8 @@
 
     $app().innerHTML = `
       <div class="page-head">
-        <div class="page-kicker">议题管理</div>
-        <h2 class="page-title">人工审核台</h2>
-        <p class="page-sub">任何议题必须经人工审核后才能与用户见面；发现错误可立即下线。全部操作留痕于审核日志。</p>
+        <h2 class="page-title">议题管理</h2>
+        <p class="page-sub">议题须经人工审核后发布；下线与操作均记录日志。</p>
       </div>
 
       <div class="card">
@@ -1505,7 +1503,10 @@
                 <td>v${t.version}</td>
                 <td class="faint">${esc(t.reviewer || "—")}</td>
                 <td>
-                  ${t.status !== "published" ? `<button class="btn btn-sm btn-primary" data-pub="${esc(t.id)}">发布</button>` : `<button class="btn btn-sm btn-danger" data-off="${esc(t.id)}">下线</button>`}
+                  <div class="row-actions">
+                    <button class="btn btn-sm" data-edit="${esc(t.id)}">编辑</button>
+                    ${t.status !== "published" ? `<button class="btn btn-sm btn-primary" data-pub="${esc(t.id)}">发布</button>` : `<button class="btn btn-sm btn-danger" data-off="${esc(t.id)}">下线</button>`}
+                  </div>
                   ${t.status === "offline" && t.offline_reason ? `<div class="faint" style="margin-top:4px">原因：${esc(t.offline_reason)}</div>` : ""}
                 </td>
               </tr>`).join("")}
@@ -1513,6 +1514,7 @@
         </table>
         <button class="btn" id="new-topic" style="margin-top:14px">+ 新建草稿议题</button>
         <div id="new-topic-form" style="display:none;margin-top:16px">
+          <p class="faint" id="nt-mode" style="margin:0 0 10px">新建草稿议题</p>
           <div class="grid grid-2">
             <label class="field"><span>议题 ID（英文）</span><input type="text" id="nt-id" placeholder="如 campus-camera" /></label>
             <label class="field"><span>领域</span>
@@ -1520,10 +1522,10 @@
             </label>
           </div>
           <label class="field"><span>标题</span><input type="text" id="nt-title" /></label>
-          <label class="field"><span>引言（一句有哲理的话）</span><input type="text" id="nt-epigraph" /></label>
           <label class="field"><span>摘要</span><input type="text" id="nt-summary" /></label>
           <label class="field"><span>情境与背景</span><textarea id="nt-context"></textarea></label>
-          <p class="faint">立场选项固定为「支持 / 反对」两项（平台规则）。保存后请用「发布」完成人工审核。</p>
+          <label class="field"><span>内容明细 JSON（可选：facts / opinions / hypotheses / stakeholders / sources / related_topic_ids）</span><textarea id="nt-detail" style="min-height:130px;font-family:monospace;font-size:12px"></textarea></label>
+          <p class="faint">已发布议题保存修改后仍保持发布，版本号 +1 并写入审核日志。</p>
           <button class="btn btn-primary" id="nt-save">保存草稿</button>
         </div>
       </div>
@@ -1603,17 +1605,60 @@
         };
       };
     });
-    document.getElementById("new-topic").onclick = () => {
-      const f = document.getElementById("new-topic-form");
-      f.style.display = f.style.display === "none" ? "block" : "none";
+    const formEl = document.getElementById("new-topic-form");
+    const modeEl = document.getElementById("nt-mode");
+    const idEl = document.getElementById("nt-id");
+    const detailEl = document.getElementById("nt-detail");
+    let editId = null;
+    const openCreate = () => {
+      editId = null;
+      modeEl.textContent = "新建草稿议题";
+      idEl.disabled = false;
+      idEl.value = "";
+      document.getElementById("nt-title").value = "";
+      document.getElementById("nt-domain").value = "ai";
+      document.getElementById("nt-summary").value = "";
+      document.getElementById("nt-context").value = "";
+      detailEl.value = "";
+      document.getElementById("nt-save").textContent = "保存草稿";
+      formEl.style.display = "block";
+      formEl.scrollIntoView({ behavior: "smooth", block: "center" });
     };
+    const openEdit = async (tid) => {
+      try {
+        const d = await API.adminTopic(tid);
+        editId = tid;
+        const statusName = d.status === "published" ? "已发布" : d.status === "draft" ? "草稿" : "已下线";
+        modeEl.textContent = `编辑议题：${d.title}（v${d.version}，${statusName}）`;
+        idEl.disabled = true;
+        idEl.value = d.id;
+        document.getElementById("nt-title").value = d.title || "";
+        document.getElementById("nt-domain").value = d.domain || "ai";
+        document.getElementById("nt-summary").value = d.summary || "";
+        document.getElementById("nt-context").value = d.context || "";
+        detailEl.value = JSON.stringify({
+          facts: d.facts || [],
+          opinions: d.opinions || [],
+          hypotheses: d.hypotheses || [],
+          stakeholders: d.stakeholders || [],
+          sources: d.sources || [],
+          related_topic_ids: d.related_topic_ids || [],
+        }, null, 2);
+        document.getElementById("nt-save").textContent = "保存修改";
+        formEl.style.display = "block";
+        formEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch (e) { toast(e.message, "err"); }
+    };
+    document.getElementById("new-topic").onclick = openCreate;
+    document.querySelectorAll("[data-edit]").forEach((btn) => {
+      btn.onclick = () => openEdit(btn.dataset.edit);
+    });
     document.getElementById("nt-save").onclick = async () => {
       try {
         const body = {
-          id: document.getElementById("nt-id").value.trim(),
+          id: idEl.value.trim(),
           title: document.getElementById("nt-title").value.trim(),
           domain: document.getElementById("nt-domain").value,
-          epigraph: document.getElementById("nt-epigraph").value.trim(),
           summary: document.getElementById("nt-summary").value.trim(),
           context: document.getElementById("nt-context").value.trim(),
           options: [
@@ -1621,10 +1666,23 @@
             { key: "oppose", label: "反对" },
           ],
         };
-        await API.adminCreateTopic(body);
-        toast("草稿已创建，请复核后发布", "ok");
+        const raw = detailEl.value.trim();
+        if (raw) {
+          const extra = JSON.parse(raw);
+          for (const k of ["facts", "opinions", "hypotheses", "stakeholders", "sources", "related_topic_ids"]) {
+            if (extra[k] !== undefined) body[k] = extra[k];
+          }
+        }
+        if (editId) {
+          const r = await API.adminUpdateTopic(editId, body);
+          const statusName = r.status === "published" ? "发布" : r.status === "draft" ? "草稿" : "下线";
+          toast(`已保存修改（v${r.version}），状态保持${statusName}`, "ok");
+        } else {
+          await API.adminCreateTopic(body);
+          toast("草稿已创建，请复核后发布", "ok");
+        }
         pageAdmin().catch(handleErr);
-      } catch (e) { toast(e.message, "err"); }
+      } catch (e) { toast(e.message || "保存失败：请检查内容明细 JSON 格式", "err"); }
     };
     document.getElementById("mod-load").onclick = async () => {
       const tid = document.getElementById("mod-topic").value;

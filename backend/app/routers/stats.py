@@ -75,7 +75,7 @@ def my_stats(
     return {
         "profile": profile,
         "weekly": weekly,
-        "weekly_note": None if allow_weekly else "周报需要“周报”权限，可在“我的-设置”中开启",
+        "weekly_note": None if allow_weekly else "开启数据权限后可生成周报，可在「我的-设置」开启",
         "sessions": sessions,
         "debates": debates,
         "opinions": opinions,
