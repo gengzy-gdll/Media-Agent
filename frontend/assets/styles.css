@@ -303,6 +303,51 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
   backdrop-filter: blur(2px);
 }
 .card + .card { margin-top: 18px; }
+
+/* ---------- 折叠块 ---------- */
+.fold {
+  background: rgba(255, 255, 255, var(--card));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0 22px;
+  margin-top: 18px;
+  box-shadow: var(--shadow);
+}
+.fold > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 18px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary .fold-sub { font-size: 12.5px; font-weight: 400; color: var(--text-faint); margin-left: auto; margin-right: 10px; }
+.fold > summary::after {
+  content: "\203A";
+  font-size: 20px;
+  color: var(--text-dim);
+  transform: rotate(90deg);
+  transition: transform .25s;
+}
+.fold[open] > summary::after { transform: rotate(-90deg); }
+.fold > summary > span:first-child { display: inline-flex; align-items: center; gap: 9px; }
+.fold > summary > span:first-child::before {
+  content: ""; width: 5px; height: 17px; border-radius: 3px;
+  background: var(--green-deep); display: inline-block;
+}
+.fold-body { padding: 2px 0 20px; }
+
+/* 管理员入口卡 */
+.admin-entry {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  text-decoration: none;
+}
+.admin-entry:hover { border-color: var(--line-strong); }
+.admin-entry-go { color: var(--green-deep); font-weight: 600; white-space: nowrap; }
 .card-title {
   font-size: 16.5px;
   margin: 0 0 14px;

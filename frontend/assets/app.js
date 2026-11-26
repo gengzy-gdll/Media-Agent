@@ -132,7 +132,6 @@
         ["debates", "辩论擂台", "debates"],
         ["stats", "数据统计", "stats"],
       );
-      if (S.user.is_admin) items.push(["admin", "议题管理", "admin"]);
       items.push(["me", "我的", "me"]);
     }
     nav.innerHTML = items
@@ -172,7 +171,7 @@
     const hash = location.hash || "#/";
     const parts = hash.replace(/^#\//, "").split("/");
     const base = parts[0] || "";
-    const themeMap = { "": "garden", debates: "river", debate: "river", stats: "teal", admin: "amber" };
+    const themeMap = { "": "garden", debates: "river", debate: "river", stats: "teal", admin: "amber", me: "amber" };
     document.body.dataset.theme = themeMap[base] || "";
     if (!S.user && base !== "auth") {
       if (base !== "") location.hash = "#/auth";
@@ -1177,8 +1176,9 @@
         ${p.debate_switched ? `<p class="muted" style="margin:12px 0 0">其中 ${p.debate_switched} 场辩论后你调整了立场。</p>` : ""}
       </div>
 
-      <div class="card">
-        <h3 class="card-title">本周统计（近 7 天）</h3>
+      <details class="fold">
+        <summary><span>本周统计（近 7 天）</span><span class="fold-sub">展开</span></summary>
+        <div class="fold-body">
         ${mine.weekly ? `
           <div class="tiles">
             <div class="tile"><div class="num">${mine.weekly.participated}</div><div class="lbl">本周完成的判断</div></div>
@@ -1190,23 +1190,40 @@
           </div>
           ${mine.weekly.topics_seen.length ? `<p class="muted" style="margin:14px 0 0">本周参与的议题：${mine.weekly.topics_seen.map((id) => esc((topics.find((t) => t.id === id) || {}).title || id)).join("、")}</p>` : ""}`
         : `<p class="muted">${esc(mine.weekly_note || "")}</p>`}
-      </div>
+        </div>
+      </details>
 
-      <h3 class="card-title" style="margin:26px 0 14px;font-size:19px">群体分布</h3>
-      ${distCards.filter(Boolean).map(distCardHtml).join("") || '<p class="faint">还没有可展示的群体数据。</p>'}
+      <details class="fold">
+        <summary><span>群体分布</span><span class="fold-sub">展开各议题的立场分布</span></summary>
+        <div class="fold-body">
+          ${distCards.filter(Boolean).map(distCardHtml).join("") || '<p class="faint">还没有可展示的群体数据。</p>'}
+        </div>
+      </details>
 
-      <div class="two-col" style="margin-top:26px">
+      <div class="two-col" style="margin-top:18px">
         <div>
-          <h3 class="card-title" style="font-size:19px">我的判断历史</h3>
+          <details class="fold">
+            <summary><span>我的判断历史</span><span class="fold-sub">${mine.sessions.length} 条</span></summary>
+            <div class="fold-body">
           ${mine.sessions.length ? mine.sessions.map(sessionItem).join("") : '<div class="empty"><div class="glyph">🖋</div>暂无判断记录。</div>'}
-          <h3 class="card-title" style="font-size:19px;margin-top:26px">我的辩论历史</h3>
+            </div>
+          </details>
+          <details class="fold">
+            <summary><span>我的辩论历史</span><span class="fold-sub">${mine.debates.length} 条</span></summary>
+            <div class="fold-body">
           ${mine.debates.length ? mine.debates.map(debateItem).join("") : '<div class="empty"><div class="glyph">⚔️</div>暂无辩论记录。</div>'}
-          <h3 class="card-title" style="font-size:19px;margin-top:26px">我分享的观点</h3>
+            </div>
+          </details>
+          <details class="fold">
+            <summary><span>我分享的观点</span><span class="fold-sub">${mine.opinions.length} 条</span></summary>
+            <div class="fold-body">
           ${mine.opinions.length ? mine.opinions.map((o) => `
             <div class="history-item">
               <div class="h-row"><span class="h-title" style="font-weight:500">${esc(o.content)}</span><span class="faint">♡ ${o.likes}</span></div>
               <div class="h-detail">${esc(o.topic_title)} · ${fmtTime(o.created_at)}${o.status === "hidden" ? ' · <span style="color:var(--warn)">已被管理员隐藏</span>' : ""}</div>
             </div>`).join("") : '<div class="empty"><div class="glyph">🪶</div>暂无分享的观点。</div>'}
+            </div>
+          </details>
         </div>
         <div>
           <div class="card">
@@ -1294,6 +1311,14 @@
       </div>
       <div class="two-col">
         <div>
+          ${S.user.is_admin ? `
+          <a class="card admin-entry" href="#/admin">
+            <div>
+              <h3 class="card-title" style="margin-bottom:4px">议题管理</h3>
+              <p class="muted" style="margin:0">审核、发布、下线议题，治理观点墙。</p>
+            </div>
+            <span class="admin-entry-go">前往 ›</span>
+          </a>` : ""}
           <div class="card">
             <h3 class="card-title">个人资料</h3>
             <label class="field"><span>昵称</span><input type="text" id="pf-nick" maxlength="20" value="${esc(profile.nickname)}" /></label>
@@ -1306,30 +1331,30 @@
             <button class="btn btn-primary" id="pf-save">保存资料</button>
           </div>
 
-          <div class="card">
-            <h3 class="card-title">数据权限（默认开启）</h3>
+          <details class="fold">
+            <summary><span>数据权限与消息提醒</span><span class="fold-sub">展开设置</span></summary>
+            <div class="fold-body">
             <div class="switch-row"><div class="info"><b>加入群体画像与个人分析</b><p>允许你的判断与观点以匿名方式加入群体画像，并在本地为你生成个人统计与分析。</p></div>
               <label class="switch"><input type="checkbox" id="sw-contribute" ${settings.contribute ? "checked" : ""} /><span class="track"></span></label></div>
-          </div>
-
-          <div class="card">
-            <h3 class="card-title">消息提醒</h3>
             <div class="switch-row"><div class="info"><b>辩论匹配成功</b><p>真人对手就座时提醒我</p></div>
               <label class="switch"><input type="checkbox" id="sw-match" ${settings.notify_match ? "checked" : ""} /><span class="track"></span></label></div>
             <div class="switch-row"><div class="info"><b>轮到我发言</b><p>人人辩论中对方发言后提醒我</p></div>
               <label class="switch"><input type="checkbox" id="sw-turn" ${settings.notify_turn ? "checked" : ""} /><span class="track"></span></label></div>
             <div class="switch-row"><div class="info"><b>新议题上线</b><p>有新议题发布时提醒我</p></div>
               <label class="switch"><input type="checkbox" id="sw-topic" ${settings.notify_topic ? "checked" : ""} /><span class="track"></span></label></div>
-          </div>
+            </div>
+          </details>
 
-          <div class="card">
-            <h3 class="card-title">数据与账户</h3>
+          <details class="fold">
+            <summary><span>数据与账户</span><span class="fold-sub">展开</span></summary>
+            <div class="fold-body">
             <div style="display:flex;gap:10px;flex-wrap:wrap">
               <button class="btn btn-danger" id="btn-purge">删除我的全部记录</button>
               <button class="btn btn-ghost" id="btn-logout">退出登录</button>
             </div>
             <p class="faint" style="margin-top:12px">「删除全部记录」无条件生效：会话、辩论、观点与通知将被立即清除，不受权限状态影响。</p>
-          </div>
+            </div>
+          </details>
         </div>
 
         <div>
@@ -1532,17 +1557,22 @@
         </div>
       </div>
 
-      <div class="card">
-        <h3 class="card-title">观点墙治理</h3>
+      <details class="fold">
+        <summary><span>观点墙治理</span><span class="fold-sub">展开</span></summary>
+        <div class="fold-body">
         <label class="field"><span>选择议题查看观点</span>
           <select id="mod-topic">${topics.filter((t) => t.status !== "draft").map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}</select>
         </label>
         <button class="btn btn-sm" id="mod-load">加载观点</button>
         <div id="mod-list" style="margin-top:12px"></div>
-      </div>
+        </div>
+      </details>
 
-      <div class="grid grid-2">
-        <div class="card">
+      <details class="fold">
+        <summary><span>审核日志与用户</span><span class="fold-sub">日志 ${logs.length} 条 · 用户 ${users.length}</span></summary>
+        <div class="fold-body">
+        <div class="grid grid-2">
+        <div>
           <h3 class="card-title">审核日志</h3>
           <table class="list">
             <thead><tr><th>时间</th><th>议题</th><th>动作</th><th>审核人</th></tr></thead>
@@ -1551,7 +1581,7 @@
               <td><span class="chip chip-violet">${esc(l.action)}</span></td><td class="faint">${esc(l.reviewer)}</td></tr>`).join("") || '<tr><td colspan="4" class="faint">暂无日志</td></tr>'}</tbody>
           </table>
         </div>
-        <div class="card">
+        <div>
           <h3 class="card-title">用户（${users.length}）</h3>
           <table class="list">
             <thead><tr><th>用户</th><th>年龄段</th><th>角色</th><th>注册</th></tr></thead>
@@ -1562,7 +1592,9 @@
               <td class="faint">${fmtTime(u.created_at)}</td></tr>`).join("")}</tbody>
           </table>
         </div>
-      </div>`;
+        </div>
+        </div>
+      </details>`;
 
     document.querySelectorAll("[data-pub]").forEach((btn) => {
       btn.onclick = () => {
