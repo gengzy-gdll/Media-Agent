@@ -171,8 +171,8 @@
     const hash = location.hash || "#/";
     const parts = hash.replace(/^#\//, "").split("/");
     const base = parts[0] || "";
-    const themeMap = { "": "garden", debates: "river", debate: "river", stats: "teal", admin: "amber", me: "amber" };
-    document.body.dataset.theme = themeMap[base] || "";
+    const sub = parts[1] || "";
+    document.body.dataset.theme = themeFor(base, sub);
     if (!S.user && base !== "auth") {
       if (base !== "") location.hash = "#/auth";
       pageAuth();
@@ -186,22 +186,34 @@
       session: () => pageSession(parts[1]),
       debates: pageDebates,
       debate: () => pageDebate(parts[1]),
-      stats: pageStats,
-      me: pageMe,
+      stats: () => (sub ? pageStatsSub(sub) : pageStats()),
+      me: () => (sub ? pageMeSub(sub) : pageMe()),
       auth: pageAuth,
-      admin: pageAdmin,
+      admin: () => (sub ? pageAdminSub(sub) : pageAdmin()),
     };
     (pages[base] || pageHome)().catch(handleErr);
     renderNav();
     window.scrollTo(0, 0);
   }
 
+  /* 主页用氛围感主背景，跳转子页用轻柔留白背景（*-soft）；
+     topic/session 是议题广场的跳转页，沿用默认枝叶图背景 */
+  function themeFor(base, sub) {
+    if (base === "debate") return "river-soft";
+    if (base === "debates") return "river";
+    if (base === "stats") return sub ? "teal-soft" : "teal";
+    if (base === "me") return sub ? "amber-soft" : "amber";
+    if (base === "admin") return sub ? "amber-soft" : "amber";
+    if (base === "") return "garden";
+    return "";
+  }
+
   /* ================= 首页 · 议题广场 ================= */
   async function pageHome() {
     const topics = await API.topics();
     $app().innerHTML = `
-      <div class="hero">
-        <h1>万壑争鸣</h1>
+      <div class="page-head display">
+        <h2 class="page-title display">初萌新绿</h2>
       </div>
       <div class="topic-grid">
         ${topics.map((t) => topicCardHtml(t)).join("")}
@@ -243,7 +255,6 @@
     $app().innerHTML = `
       <div class="read-wrap">
         <div class="read-head">
-          <div class="page-kicker">${esc(DOMAIN_NAMES[t.domain] || t.domain)}</div>
           <h1>${esc(t.title)}</h1>
         </div>
 
@@ -452,8 +463,7 @@
     $app().innerHTML = `
       <div class="session-shell">
         <div class="page-head">
-          <div class="page-kicker">判断会话</div>
-          <h2 class="page-title" style="font-size:24px">${esc(t.title)}</h2>
+          <h2 class="page-title">${esc(t.title)}</h2>
         </div>
         <div class="state-banner">
           <div>
@@ -634,10 +644,10 @@
     $app().innerHTML = `
       <div class="read-wrap">
         <div class="page-head">
-          <h2 class="page-title" style="font-size:26px">判断分布</h2>
+          <h2 class="page-title">${esc(topic.title)}</h2>
         </div>
         <div class="card">
-          <h3 class="card-title">议题分布 · ${esc(topic.title)}</h3>
+          <h3 class="card-title">立场分布</h3>
           ${ov.hint ? `<div class="notice">※ ${esc(ov.hint)}</div>` : ""}
           <p class="muted" style="margin:6px 0 14px">共 ${ov.n} 人完成判断，其中 ${ov.switched} 人在反方挑战后改变了立场${ov.no_judgment ? `，${ov.no_judgment} 人暂不判断` : ""}。</p>
           <div class="dist-grid">
@@ -664,9 +674,9 @@
           <h3 class="card-title">相关议题</h3>
           <div class="topic-grid" style="grid-template-columns:1fr 1fr">
             ${f.feedback.related_topics.map((r) => `
-              <div class="topic-card" data-goto="#/topic/${esc(r.id)}">
+              <div class="topic-card compact" data-goto="#/topic/${esc(r.id)}">
                 <div class="domain">${esc(DOMAIN_NAMES[r.domain] || r.domain)}</div>
-                <h3 style="font-size:16px">${esc(r.title)}</h3>
+                <h3>${esc(r.title)}</h3>
                 <div class="summary">${esc(r.summary)}</div>
               </div>`).join("")}
           </div>
@@ -941,8 +951,7 @@
     $app().innerHTML = `
       <div class="session-shell">
         <div class="page-head">
-          <div class="page-kicker">辩论房间 · ${d.mode === "agent" ? "人机辩论" : "人人辩论"}</div>
-          <h2 class="page-title" style="font-size:22px">${esc(t.title)}</h2>
+          <h2 class="page-title">${esc(t.title)}</h2>
         </div>
         <div class="debate-duel">
           <div class="duel-side">
@@ -1058,12 +1067,14 @@
   }
 
   /* ================= 数据统计 ================= */
-  async function pageStats() {
+  async function pageStats() { return renderStats(""); }
+  async function pageStatsSub(sub) { return renderStats(sub); }
+  async function renderStats(sub) {
     if (!S.user) {
       $app().innerHTML = `
         <div class="empty" style="padding:90px 20px">
           <div class="glyph">🌀</div>
-          <p class="serif" style="font-size:18px;color:var(--green-deep)">请先登录后查看数据统计</p>
+          <p class="serif-title">请先登录后查看数据统计</p>
           <p class="muted">登录后可查看判断历史、辩论记录、个人画像与周报。</p>
           <a class="btn btn-primary" href="#/auth" style="margin-top:16px">去登录</a>
         </div>`;
@@ -1152,88 +1163,59 @@
         </details>` : dv.status === "finished" ? '<div class="faint" style="margin-top:8px">（因双方数据权限设置，发言未保留）</div>' : ""}
       </div>`;
 
-    $app().innerHTML = `
-      <div class="page-head display">
-        <h2 class="page-title display">数据统计</h2>
-        ${mine.note ? `<div class="notice">※ ${esc(mine.note)}</div>` : ""}
-      </div>
-
-      <div class="card">
-        <div class="profile-hero">
-          <div>
-            <div class="ptitle">${esc(p.title)}</div>
-            <div class="pquote">基于 ${p.participated} 次判断与 ${p.debates_finished} 场辩论生成</div>
-          </div>
-        </div>
-        <div class="tiles" style="margin-top:16px">
-          <div class="tile"><div class="num">${p.participated}</div><div class="lbl">完成的判断</div></div>
-          <div class="tile"><div class="num">${p.switched}${p.switch_rate != null ? `<span style="font-size:13px;color:var(--text-faint)"> · ${pctText(p.switch_rate)}</span>` : ""}</div><div class="lbl">改变立场的比例</div></div>
-          <div class="tile"><div class="num">${p.minority_times}</div><div class="lbl">身处少数派的次数</div></div>
-          <div class="tile"><div class="num">${p.certainty_rate != null ? pctText(p.certainty_rate) : "—"}</div><div class="lbl">立场未变时更笃定的比例</div></div>
-          <div class="tile"><div class="num">${p.debates_finished}</div><div class="lbl">完成的辩论</div></div>
-          <div class="tile"><div class="num">${p.days_active}</div><div class="lbl">活跃天数</div></div>
-        </div>
-        ${p.debate_switched ? `<p class="muted" style="margin:12px 0 0">其中 ${p.debate_switched} 场辩论后你调整了立场。</p>` : ""}
-      </div>
-
-      <details class="fold">
-        <summary><span>本周统计（近 7 天）</span><span class="fold-sub">展开</span></summary>
-        <div class="fold-body">
-        ${mine.weekly ? `
-          <div class="tiles">
-            <div class="tile"><div class="num">${mine.weekly.participated}</div><div class="lbl">本周完成的判断</div></div>
-            <div class="tile"><div class="num">${mine.weekly.switched}</div><div class="lbl">本周改变立场</div></div>
-            <div class="tile"><div class="num">${mine.weekly.debates_finished}</div><div class="lbl">本周完成的辩论</div></div>
-            <div class="tile"><div class="num">${mine.weekly.minority_times}</div><div class="lbl">本周身处少数派</div></div>
-            <div class="tile"><div class="num">${mine.weekly.certainty_more}</div><div class="lbl">更笃定了</div></div>
-            <div class="tile"><div class="num">${mine.weekly.certainty_understand}</div><div class="lbl">更能理解对方</div></div>
-          </div>
-          ${mine.weekly.topics_seen.length ? `<p class="muted" style="margin:14px 0 0">本周参与的议题：${mine.weekly.topics_seen.map((id) => esc((topics.find((t) => t.id === id) || {}).title || id)).join("、")}</p>` : ""}`
-        : `<p class="muted">${esc(mine.weekly_note || "")}</p>`}
-        </div>
-      </details>
-
-      <details class="fold">
-        <summary><span>群体分布</span><span class="fold-sub">展开各议题的立场分布</span></summary>
-        <div class="fold-body">
-          ${distCards.filter(Boolean).map(distCardHtml).join("") || '<p class="faint">还没有可展示的群体数据。</p>'}
-        </div>
-      </details>
-
-      <div class="two-col" style="margin-top:18px">
-        <div>
-          <details class="fold">
-            <summary><span>我的判断历史</span><span class="fold-sub">${mine.sessions.length} 条</span></summary>
-            <div class="fold-body">
-          ${mine.sessions.length ? mine.sessions.map(sessionItem).join("") : '<div class="empty"><div class="glyph">🖋</div>暂无判断记录。</div>'}
-            </div>
-          </details>
-          <details class="fold">
-            <summary><span>我的辩论历史</span><span class="fold-sub">${mine.debates.length} 条</span></summary>
-            <div class="fold-body">
-          ${mine.debates.length ? mine.debates.map(debateItem).join("") : '<div class="empty"><div class="glyph">⚔️</div>暂无辩论记录。</div>'}
-            </div>
-          </details>
-          <details class="fold">
-            <summary><span>我分享的观点</span><span class="fold-sub">${mine.opinions.length} 条</span></summary>
-            <div class="fold-body">
-          ${mine.opinions.length ? mine.opinions.map((o) => `
-            <div class="history-item">
-              <div class="h-row"><span class="h-title" style="font-weight:500">${esc(o.content)}</span><span class="faint">♡ ${o.likes}</span></div>
-              <div class="h-detail">${esc(o.topic_title)} · ${fmtTime(o.created_at)}${o.status === "hidden" ? ' · <span style="color:var(--warn)">已被管理员隐藏</span>' : ""}</div>
-            </div>`).join("") : '<div class="empty"><div class="glyph">🪶</div>暂无分享的观点。</div>'}
-            </div>
-          </details>
-        </div>
-        <div>
-          <div class="card">
-            <h3 class="card-title">关于这些数据</h3>
-            <p class="muted">群体分布只统计开启数据权限的已完成判断；样本不足时不展示百分比，避免反推个体。</p>
-            <p class="muted">人物画像与周报由你保留的记录生成，只对你可见；权限可在「我的-设置」随时关闭并清除。</p>
-            <a class="btn btn-sm btn-ghost" href="#/me" style="margin-top:8px">调整数据权限</a>
-          </div>
-        </div>
+    const profileCard = `
+      <div class="tiles profile-tiles">
+        <div class="tile"><div class="num">${p.participated}</div><div class="lbl">完成的判断</div></div>
+        <div class="tile"><div class="num">${p.switched}${p.switch_rate != null ? `<span style="font-size:13px;color:var(--text-faint)"> · ${pctText(p.switch_rate)}</span>` : ""}</div><div class="lbl">改变立场的比例</div></div>
+        <div class="tile"><div class="num">${p.minority_times}</div><div class="lbl">身处少数派的次数</div></div>
+        <div class="tile"><div class="num">${p.certainty_rate != null ? pctText(p.certainty_rate) : "—"}</div><div class="lbl">立场未变时更笃定的比例</div></div>
+        <div class="tile"><div class="num">${p.debates_finished}</div><div class="lbl">完成的辩论</div></div>
+        <div class="tile"><div class="num">${p.days_active}</div><div class="lbl">活跃天数</div></div>
       </div>`;
+
+    const weeklyBody = mine.weekly ? `
+      <div class="tiles">
+        <div class="tile"><div class="num">${mine.weekly.participated}</div><div class="lbl">本周完成的判断</div></div>
+        <div class="tile"><div class="num">${mine.weekly.switched}</div><div class="lbl">本周改变立场</div></div>
+        <div class="tile"><div class="num">${mine.weekly.debates_finished}</div><div class="lbl">本周完成的辩论</div></div>
+        <div class="tile"><div class="num">${mine.weekly.minority_times}</div><div class="lbl">本周身处少数派</div></div>
+        <div class="tile"><div class="num">${mine.weekly.certainty_more}</div><div class="lbl">更笃定了</div></div>
+        <div class="tile"><div class="num">${mine.weekly.certainty_understand}</div><div class="lbl">更能理解对方</div></div>
+      </div>
+      ${mine.weekly.topics_seen.length ? `<p class="muted" style="margin:14px 0 0">本周参与的议题：${mine.weekly.topics_seen.map((id) => esc((topics.find((t) => t.id === id) || {}).title || id)).join("、")}</p>` : ""}`
+    : `<p class="muted">${esc(mine.weekly_note || "")}</p>`;
+
+    const groupsBody = distCards.filter(Boolean).map(distCardHtml).join("") || '<p class="faint">还没有可展示的群体数据。</p>';
+    const sessionsBody = mine.sessions.length ? mine.sessions.map(sessionItem).join("") : '<div class="empty"><div class="glyph">🖋</div>暂无判断记录。</div>';
+    const debatesBody = mine.debates.length ? mine.debates.map(debateItem).join("") : '<div class="empty"><div class="glyph">⚔️</div>暂无辩论记录。</div>';
+
+    const SUBS = {
+      weekly: { title: "本周统计", body: `<div class="card">${weeklyBody}</div>` },
+      groups: { title: "群体分布", body: groupsBody },
+      sessions: { title: "我的判断历史", body: `<div class="card">${sessionsBody}</div>` },
+      debates: { title: "我的辩论历史", body: `<div class="card">${debatesBody}</div>` },
+    };
+
+    if (sub && SUBS[sub]) {
+      const s = SUBS[sub];
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/stats">返回</a></div>
+        <div class="page-head"><h2 class="page-title">${s.title}</h2></div>
+        ${s.body}`;
+    } else {
+      $app().innerHTML = `
+        <div class="page-head display">
+          <h2 class="page-title display">坐观回澜</h2>
+          ${mine.note ? `<div class="notice">※ ${esc(mine.note)}</div>` : ""}
+        </div>
+        ${profileCard}
+        <div class="jump-list" style="margin-top:18px">
+          <a class="jump-item" href="#/stats/weekly"><span class="ji-main"><span class="ji-title">本周统计</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/stats/groups"><span class="ji-main"><span class="ji-title">群体分布</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/stats/sessions"><span class="ji-main"><span class="ji-title">我的判断历史</span><span class="ji-sub">${mine.sessions.length} 条</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/stats/debates"><span class="ji-main"><span class="ji-title">我的辩论历史</span><span class="ji-sub">${mine.debates.length} 条</span></span><span class="ji-go">›</span></a>
+        </div>`;
+    }
 
     // 分组统计
     document.querySelectorAll("[data-group]").forEach((btn) => {
@@ -1273,18 +1255,20 @@
       btn.onclick = () => confirmModal("删除这场会话？", "未完成的判断会话及其对话将被删除，不可恢复。", "删除", async () => {
         await API.deleteSession(btn.dataset.delSession);
         toast("已删除");
-        pageStats().catch(handleErr);
+        renderStats(sub).catch(handleErr);
       }, true);
     });
   }
 
   /* ================= 我的 ================= */
-  async function pageMe() {
+  async function pageMe() { return renderMe(""); }
+  async function pageMeSub(sub) { return renderMe(sub); }
+  async function renderMe(sub) {
     if (!S.user) {
       $app().innerHTML = `
         <div class="empty" style="padding:90px 20px">
           <div class="glyph">🌙</div>
-          <p class="serif" style="font-size:18px;color:var(--green-deep)">请先登录</p>
+          <p class="serif-title">请先登录</p>
           <a class="btn btn-primary" href="#/auth" style="margin-top:16px">去登录 / 注册</a>
         </div>`;
       return;
@@ -1305,70 +1289,90 @@
         <div class="h-detail">${esc(n.content)}</div>
       </div>`;
 
-    $app().innerHTML = `
-      <div class="page-head">
-        <h2 class="page-title">我的</h2>
-      </div>
-      <div class="two-col">
-        <div>
-          ${S.user.is_admin ? `
-          <a class="card admin-entry" href="#/admin">
-            <div>
-              <h3 class="card-title" style="margin-bottom:4px">议题管理</h3>
-              <p class="muted" style="margin:0">审核、发布、下线议题，治理观点墙。</p>
-            </div>
-            <span class="admin-entry-go">前往 ›</span>
-          </a>` : ""}
-          <div class="card">
-            <h3 class="card-title">个人资料</h3>
-            <label class="field"><span>昵称</span><input type="text" id="pf-nick" maxlength="20" value="${esc(profile.nickname)}" /></label>
-            <label class="field"><span>年龄段（选填，仅用于匿名分组统计）</span>
-              <select id="pf-age">
-                ${AGE_GROUPS.map((g) => `<option value="${g}" ${profile.age_group === g ? "selected" : ""}>${g || "不填写"}</option>`).join("")}
-              </select>
-            </label>
-            <label class="field"><span>一句话签名（展示在观点墙）</span><input type="text" id="pf-bio" maxlength="200" value="${esc(profile.bio || "")}" /></label>
-            <button class="btn btn-primary" id="pf-save">保存资料</button>
-          </div>
-
-          <details class="fold">
-            <summary><span>数据权限与消息提醒</span><span class="fold-sub">展开设置</span></summary>
-            <div class="fold-body">
-            <div class="switch-row"><div class="info"><b>加入群体画像与个人分析</b><p>允许你的判断与观点以匿名方式加入群体画像，并在本地为你生成个人统计与分析。</p></div>
-              <label class="switch"><input type="checkbox" id="sw-contribute" ${settings.contribute ? "checked" : ""} /><span class="track"></span></label></div>
-            <div class="switch-row"><div class="info"><b>辩论匹配成功</b><p>真人对手就座时提醒我</p></div>
-              <label class="switch"><input type="checkbox" id="sw-match" ${settings.notify_match ? "checked" : ""} /><span class="track"></span></label></div>
-            <div class="switch-row"><div class="info"><b>轮到我发言</b><p>人人辩论中对方发言后提醒我</p></div>
-              <label class="switch"><input type="checkbox" id="sw-turn" ${settings.notify_turn ? "checked" : ""} /><span class="track"></span></label></div>
-            <div class="switch-row"><div class="info"><b>新议题上线</b><p>有新议题发布时提醒我</p></div>
-              <label class="switch"><input type="checkbox" id="sw-topic" ${settings.notify_topic ? "checked" : ""} /><span class="track"></span></label></div>
-            </div>
-          </details>
-
-          <details class="fold">
-            <summary><span>数据与账户</span><span class="fold-sub">展开</span></summary>
-            <div class="fold-body">
-            <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <button class="btn btn-danger" id="btn-purge">删除我的全部记录</button>
-              <button class="btn btn-ghost" id="btn-logout">退出登录</button>
-            </div>
-            <p class="faint" style="margin-top:12px">「删除全部记录」无条件生效：会话、辩论、观点与通知将被立即清除，不受权限状态影响。</p>
-            </div>
-          </details>
-        </div>
-
-        <div>
-          <div class="card">
-            <h3 class="card-title">消息提醒${notifs.unread ? ` · ${notifs.unread} 条未读` : ""}</h3>
-            ${notifs.items.length ? `
-              ${notifs.items.map(notifItem).join("")}
-              ${notifs.unread ? '<button class="btn btn-sm btn-ghost" id="read-all" style="margin-top:10px">全部标为已读</button>' : ""}`
-            : '<div class="empty"><div class="glyph">🕊</div>还没有消息。</div>'}
-          </div>
-        </div>
+    const profileCard = `
+      <div class="card">
+        <h3 class="card-title">个人资料</h3>
+        <label class="field"><span>昵称</span><input type="text" id="pf-nick" maxlength="20" value="${esc(profile.nickname)}" /></label>
+        <label class="field"><span>年龄段（选填，仅用于匿名分组统计）</span>
+          <select id="pf-age">
+            ${AGE_GROUPS.map((g) => `<option value="${g}" ${profile.age_group === g ? "selected" : ""}>${g || "不填写"}</option>`).join("")}
+          </select>
+        </label>
+        <label class="field"><span>一句话签名（展示在观点墙）</span><input type="text" id="pf-bio" maxlength="200" value="${esc(profile.bio || "")}" /></label>
+        <button class="btn btn-primary" id="pf-save">保存资料</button>
       </div>`;
 
-    document.getElementById("pf-save").onclick = async () => {
+    const privacyBody = `
+      <div class="card">
+        <div class="switch-row"><div class="info"><b>加入群体画像与个人分析</b><p>允许你的判断与观点以匿名方式加入群体画像，并在本地为你生成个人统计与分析。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-contribute" ${settings.contribute ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>辩论匹配成功</b><p>真人对手就座时提醒我</p></div>
+          <label class="switch"><input type="checkbox" id="sw-match" ${settings.notify_match ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>轮到我发言</b><p>人人辩论中对方发言后提醒我</p></div>
+          <label class="switch"><input type="checkbox" id="sw-turn" ${settings.notify_turn ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>新议题上线</b><p>有新议题发布时提醒我</p></div>
+          <label class="switch"><input type="checkbox" id="sw-topic" ${settings.notify_topic ? "checked" : ""} /><span class="track"></span></label></div>
+      </div>`;
+
+    const accountBody = `
+      <div class="card">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-danger" id="btn-purge">删除我的全部记录</button>
+          <button class="btn btn-ghost" id="btn-logout">退出登录</button>
+        </div>
+        <p class="faint" style="margin-top:12px">「删除全部记录」无条件生效：会话、辩论、观点与通知将被立即清除，不受权限状态影响。</p>
+      </div>`;
+
+    const messagesBody = `
+      <div class="card">
+        ${notifs.items.length ? `
+          ${notifs.items.map(notifItem).join("")}
+          ${notifs.unread ? '<button class="btn btn-sm btn-ghost" id="read-all" style="margin-top:10px">全部标为已读</button>' : ""}`
+        : '<div class="empty"><div class="glyph">🕊</div>还没有消息。</div>'}
+      </div>`;
+
+    const SUBS = {
+      profile: { title: "个人资料", sub: "", body: profileCard },
+      privacy: { title: "数据权限与消息提醒", sub: "控制匿名统计与各类提醒", body: privacyBody },
+      account: { title: "数据与账户", sub: "", body: accountBody },
+      messages: { title: `消息提醒${notifs.unread ? ` · ${notifs.unread} 条未读` : ""}`, sub: "", body: messagesBody },
+    };
+
+    if (sub && SUBS[sub]) {
+      const s = SUBS[sub];
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/me">返回</a></div>
+        <div class="page-head"><h2 class="page-title">${s.title}</h2>${s.sub ? `<p class="page-sub">${esc(s.sub)}</p>` : ""}</div>
+        ${s.body}`;
+    } else {
+      $app().innerHTML = `
+        <div class="page-head display">
+          <h2 class="page-title display">躬墨青简</h2>
+        </div>
+        <div class="card" style="display:flex;align-items:center;gap:14px">
+          <div>
+            <div class="serif-title">${esc(profile.nickname)}</div>
+            <div class="faint" style="margin-top:3px">${esc(profile.bio || "还没有签名")}</div>
+          </div>
+        </div>
+        ${S.user.is_admin ? `
+        <a class="card admin-entry" href="#/admin" style="margin-top:14px">
+          <div>
+            <h3 class="card-title" style="margin-bottom:4px">议题管理</h3>
+            <p class="muted" style="margin:0">审核、发布、下线议题，治理观点墙。</p>
+          </div>
+          <span class="admin-entry-go">前往 ›</span>
+        </a>` : ""}
+        <div class="jump-list" style="margin-top:14px">
+          <a class="jump-item" href="#/me/profile"><span class="ji-main"><span class="ji-title">个人资料</span><span class="ji-sub">昵称 · 年龄段 · 签名</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/privacy"><span class="ji-main"><span class="ji-title">数据权限与消息提醒</span><span class="ji-sub">匿名统计与提醒开关</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/messages"><span class="ji-main"><span class="ji-title">消息提醒</span><span class="ji-sub">${notifs.unread ? `${notifs.unread} 条未读` : "全部已读"}</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/account"><span class="ji-main"><span class="ji-title">数据与账户</span><span class="ji-sub">删除记录 · 退出登录</span></span><span class="ji-go">›</span></a>
+        </div>`;
+    }
+
+    const pfSave = document.getElementById("pf-save");
+    if (pfSave) pfSave.onclick = async () => {
       try {
         const d = await API.patchProfile({
           nickname: document.getElementById("pf-nick").value.trim(),
@@ -1398,7 +1402,8 @@
     bindSetting("sw-turn", (v) => ({ notify_turn: v }));
     bindSetting("sw-topic", (v) => ({ notify_topic: v }));
 
-    document.getElementById("btn-logout").onclick = async () => {
+    const btnLogout = document.getElementById("btn-logout");
+    if (btnLogout) btnLogout.onclick = async () => {
       await API.logout();
       S.user = null; S.unread = 0;
       toast("已退出登录");
@@ -1407,7 +1412,8 @@
       route();
     };
 
-    document.getElementById("btn-purge").onclick = () =>
+    const btnPurge = document.getElementById("btn-purge");
+    if (btnPurge) btnPurge.onclick = () =>
       confirmModal(
         "删除全部记录？",
         "你的全部判断会话、辩论、观点与通知将被立即删除，此操作不可恢复。",
@@ -1426,7 +1432,7 @@
         const r = await API.readNotifications({ all: true });
         S.unread = r.unread;
         renderNav();
-        pageMe().catch(handleErr);
+        renderMe(sub).catch(handleErr);
       };
     }
     document.querySelectorAll("[data-ref]").forEach((item) => {
@@ -1501,23 +1507,20 @@
   }
 
   /* ================= 议题管理（管理员） ================= */
-  async function pageAdmin() {
+  async function pageAdmin() { return renderAdmin(""); }
+  async function pageAdminSub(sub) { return renderAdmin(sub); }
+  async function renderAdmin(sub) {
     if (!S.user) { location.hash = "#/auth"; return; }
     if (!S.user.is_admin) {
       $app().innerHTML = `<div class="empty" style="padding:90px 20px"><div class="glyph">🔒</div>
-        <p class="serif" style="font-size:18px;color:var(--green-deep)">议题管理仅管理员可见</p>
+        <p class="serif-title">议题管理仅管理员可见</p>
         <p class="muted">管理员为第一位注册的用户。</p></div>`;
       return;
     }
     const [topics, logs, users] = await Promise.all([API.adminTopics(), API.adminLogs(), API.adminUsers()]);
     const statusChip = { published: "chip-support", draft: "chip", offline: "chip-oppose" };
 
-    $app().innerHTML = `
-      <div class="page-head display">
-        <h2 class="page-title display">议题管理</h2>
-        <p class="page-sub">议题须经人工审核后发布；下线与操作均记录日志。</p>
-      </div>
-
+    const topicsCard = `
       <div class="card">
         <h3 class="card-title">议题（${topics.length}）</h3>
         <table class="list">
@@ -1555,24 +1558,20 @@
           <p class="faint">已发布议题保存修改后仍保持发布，版本号 +1 并写入审核日志。</p>
           <button class="btn btn-primary" id="nt-save">保存草稿</button>
         </div>
-      </div>
+      </div>`;
 
-      <details class="fold">
-        <summary><span>观点墙治理</span><span class="fold-sub">展开</span></summary>
-        <div class="fold-body">
+    const moderationBody = `
+      <div class="card">
         <label class="field"><span>选择议题查看观点</span>
           <select id="mod-topic">${topics.filter((t) => t.status !== "draft").map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}</select>
         </label>
         <button class="btn btn-sm" id="mod-load">加载观点</button>
         <div id="mod-list" style="margin-top:12px"></div>
-        </div>
-      </details>
+      </div>`;
 
-      <details class="fold">
-        <summary><span>审核日志与用户</span><span class="fold-sub">日志 ${logs.length} 条 · 用户 ${users.length}</span></summary>
-        <div class="fold-body">
-        <div class="grid grid-2">
-        <div>
+    const logsBody = `
+      <div class="grid grid-2">
+        <div class="card">
           <h3 class="card-title">审核日志</h3>
           <table class="list">
             <thead><tr><th>时间</th><th>议题</th><th>动作</th><th>审核人</th></tr></thead>
@@ -1581,7 +1580,7 @@
               <td><span class="chip chip-violet">${esc(l.action)}</span></td><td class="faint">${esc(l.reviewer)}</td></tr>`).join("") || '<tr><td colspan="4" class="faint">暂无日志</td></tr>'}</tbody>
           </table>
         </div>
-        <div>
+        <div class="card">
           <h3 class="card-title">用户（${users.length}）</h3>
           <table class="list">
             <thead><tr><th>用户</th><th>年龄段</th><th>角色</th><th>注册</th></tr></thead>
@@ -1592,9 +1591,31 @@
               <td class="faint">${fmtTime(u.created_at)}</td></tr>`).join("")}</tbody>
           </table>
         </div>
+      </div>`;
+
+    const SUBS = {
+      moderation: { title: "观点墙治理", sub: "按议题查看并隐藏观点", body: moderationBody },
+      logs: { title: "审核日志与用户", sub: `日志 ${logs.length} 条 · 用户 ${users.length}`, body: logsBody },
+    };
+
+    if (sub && SUBS[sub]) {
+      const s = SUBS[sub];
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/admin">返回</a></div>
+        <div class="page-head"><h2 class="page-title">${s.title}</h2>${s.sub ? `<p class="page-sub">${esc(s.sub)}</p>` : ""}</div>
+        ${s.body}`;
+    } else {
+      $app().innerHTML = `
+        <div class="page-head display">
+          <h2 class="page-title display">议题管理</h2>
+          <p class="page-sub">议题须经人工审核后发布；下线与操作均记录日志。</p>
         </div>
-        </div>
-      </details>`;
+        ${topicsCard}
+        <div class="jump-list" style="margin-top:18px">
+          <a class="jump-item" href="#/admin/moderation"><span class="ji-main"><span class="ji-title">观点墙治理</span><span class="ji-sub">查看并隐藏观点</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/admin/logs"><span class="ji-main"><span class="ji-title">审核日志与用户</span><span class="ji-sub">日志 ${logs.length} 条 · 用户 ${users.length}</span></span><span class="ji-go">›</span></a>
+        </div>`;
+    }
 
     document.querySelectorAll("[data-pub]").forEach((btn) => {
       btn.onclick = () => {
@@ -1613,7 +1634,7 @@
             await API.adminPublish(btn.dataset.pub, mask.querySelector("#pub-reviewer").value.trim() || S.user.nickname, mask.querySelector("#pub-note").value.trim());
             mask.remove();
             toast("已发布，用户将收到上新提醒", "ok");
-            pageAdmin().catch(handleErr);
+            renderAdmin(sub).catch(handleErr);
           } catch (e) { toast(e.message, "err"); }
         };
       };
@@ -1634,7 +1655,7 @@
             await API.adminOffline(btn.dataset.off, S.user.nickname, mask.querySelector("#off-reason").value.trim() || "管理员下线");
             mask.remove();
             toast("已下线", "ok");
-            pageAdmin().catch(handleErr);
+            renderAdmin(sub).catch(handleErr);
           } catch (e) { toast(e.message, "err"); }
         };
       };
@@ -1683,11 +1704,11 @@
         formEl.scrollIntoView({ behavior: "smooth", block: "center" });
       } catch (e) { toast(e.message, "err"); }
     };
-    document.getElementById("new-topic").onclick = openCreate;
+    if (document.getElementById("new-topic")) document.getElementById("new-topic").onclick = openCreate;
     document.querySelectorAll("[data-edit]").forEach((btn) => {
       btn.onclick = () => openEdit(btn.dataset.edit);
     });
-    document.getElementById("nt-save").onclick = async () => {
+    if (document.getElementById("nt-save")) document.getElementById("nt-save").onclick = async () => {
       try {
         const body = {
           id: idEl.value.trim(),
@@ -1715,10 +1736,10 @@
           await API.adminCreateTopic(body);
           toast("草稿已创建，请复核后发布", "ok");
         }
-        pageAdmin().catch(handleErr);
+        renderAdmin("").catch(handleErr);
       } catch (e) { toast(e.message || "保存失败：请检查内容明细 JSON 格式", "err"); }
     };
-    document.getElementById("mod-load").onclick = async () => {
+    if (document.getElementById("mod-load")) document.getElementById("mod-load").onclick = async () => {
       const tid = document.getElementById("mod-topic").value;
       const list = document.getElementById("mod-list");
       try {
