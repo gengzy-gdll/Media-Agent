@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as DBSession
 
-from .. import aggregates, config, guardrails, orchestrator
+from .. import aggregates, config, guardrails
+from ..debate import orchestrator
 from ..database import get_db
 from ..models import Consent, Message, SessionRecord, Topic, User, utcnow
 from ..routers.deps import require_user

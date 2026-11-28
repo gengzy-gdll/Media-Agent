@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from . import config
+from .. import config
 
 INTENSITY_RULES = {
     "gentle": "当前强度：温和。语气委婉，以提问为主，每次只提出一个疑虑。",

@@ -80,7 +80,7 @@ def create_debate(
     user: User = Depends(require_user),
 ):
     topic = _get_topic(db, body.topic_id)
-    from ..orchestrator import validate_stance
+    from ..debate.orchestrator import validate_stance
 
     if not validate_stance(topic, body.stance):
         raise HTTPException(status_code=422, detail="立场选项无效")
@@ -345,7 +345,7 @@ def set_stance_after(
     if debate.status != "finished":
         raise HTTPException(status_code=409, detail="辩论尚未结束")
     topic = db.get(Topic, debate.topic_id)
-    from ..orchestrator import CERTAINTY_LEVELS, validate_stance
+    from ..debate.orchestrator import CERTAINTY_LEVELS, validate_stance
 
     if not validate_stance(topic, body.stance):
         raise HTTPException(status_code=422, detail="立场选项无效")

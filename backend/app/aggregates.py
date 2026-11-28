@@ -30,7 +30,7 @@ from .models import (
     utcnow,
 )
 
-from .orchestrator import stance_label
+from .debate.orchestrator import stance_label
 
 AGE_GROUPS = ("18-22", "23-30", "31-45", "46+")
 CERTAINTY_LABELS = {

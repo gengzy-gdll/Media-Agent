@@ -76,7 +76,7 @@ Media-Agent/
 │   ├── app/
 │   │   ├── main.py           # 入口：路由 + 前端托管
 │   │   ├── auth.py           # 注册/登录/令牌（PBKDF2）
-│   │   ├── orchestrator.py   # 状态机（后端强制推进）+ 笃定度常量
+│   │   ├── debate/           # 议题讨论编排、提示词、人机辩论回复
 │   │   ├── matching.py       # 人/机辩论匹配 + 消息保留裁决 + 通知触发
 │   │   ├── guardrails.py     # 输入/输出守卫（程序强制）
 │   │   ├── llm.py            # OpenAI 兼容调用 + 降级

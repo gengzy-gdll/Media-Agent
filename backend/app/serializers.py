@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session as DBSession
 
 from .models import Debate, DebateMessage, DebateParticipant, Message, SessionRecord, Source, Topic
-from .orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, stance_label
+from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, stance_label
 
 
 def source_payload(s: Source) -> dict:

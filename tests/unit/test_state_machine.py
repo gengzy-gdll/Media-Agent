@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from app import orchestrator
+from app.debate import orchestrator
 from app.models import SessionRecord, Topic
 
 

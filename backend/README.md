@@ -28,7 +28,7 @@ python3 -m uvicorn app.main:app --port 8000
 | `app/main.py` | 应用入口、路由注册、前端静态托管 |
 | `app/config.py` | 环境变量与 .env 读取、伦理约束常量 |
 | `app/models.py` | ORM：用户/令牌/授权/议题/来源/会话/消息/辩论/队列/观点/通知/审核日志 |
-| `app/orchestrator.py` | 判断会话状态机（后端推进，Agent 不决定状态） |
+| `app/debate/orchestrator.py` | 判断会话状态机（后端推进，Agent 不决定状态） |
 | `app/matching.py` | 辩论匹配：人 vs 人 大厅、人 vs Agent、轮次校验 |
 | `app/guardrails.py` | 输入净化、输出拦截、注入隔离包装 |
 | `app/llm.py` | OpenAI 兼容调用，超时/重试/降级 |

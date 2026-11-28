@@ -16,8 +16,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session as DBSession
 
-from . import config, guardrails, llm, prompts
-from .models import Message, Topic
+from .. import config, guardrails, llm
+from ..models import Message, Topic
+from . import prompts
 
 STATES = (
     "initial_judgment",
