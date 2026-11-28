@@ -20,3 +20,6 @@ dist/
 data/local/
 coverage/
 .DS_Store
+
+# lsw
+chat
