@@ -844,6 +844,15 @@ label.field span { display: block; font-size: 12.5px; color: var(--text-dim); ma
 .history-item .h-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .history-item .h-title { font-weight: 600; color: var(--green-deep); font-size: 14.5px; flex: 1; }
 .history-item .h-detail { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--text-dim); }
+.session-review { margin-top: 10px; }
+.session-review summary { width: fit-content; cursor: pointer; color: var(--green-deep); }
+.session-review:not([open]) .review-close,
+.session-review[open] .review-open { display: none; }
+.session-review .msg { min-width: 0; }
+.session-review .msg > div:last-child { min-width: 0; }
+.session-review .bubble,
+.session-review-reason p { overflow-wrap: anywhere; }
+.session-review-reason p { margin: 6px 0 0; white-space: pre-wrap; }
 .debate-msgs { margin-top: 10px; }
 .debate-msgs .dm { padding: 8px 14px; border-radius: 10px; margin-bottom: 8px; font-size: 13px; background: var(--card-solid); border: 1px solid var(--line); }
 .debate-msgs .dm .who { font-size: 11.5px; color: var(--text-faint); margin-bottom: 3px; }

@@ -30,6 +30,8 @@ from .models import (
     utcnow,
 )
 
+from .orchestrator import stance_label
+
 AGE_GROUPS = ("18-22", "23-30", "31-45", "46+")
 CERTAINTY_LABELS = {
     "more_certain": "更笃定自身立场",
@@ -339,6 +341,12 @@ def my_sessions_history(db: DBSession, user_id: int) -> list[dict]:
             "id": s.id,
             "topic_id": s.topic_id,
             "topic_title": topics[s.topic_id].title if s.topic_id in topics else s.topic_id,
+            "initial_stance_label": (
+                stance_label(topics[s.topic_id], s.initial_stance) if s.topic_id in topics else s.initial_stance
+            ),
+            "final_stance_label": (
+                stance_label(topics[s.topic_id], s.final_stance) if s.topic_id in topics else s.final_stance
+            ),
             "domain": topics[s.topic_id].domain if s.topic_id in topics else "",
             "initial_stance": s.initial_stance,
             "final_stance": s.final_stance,

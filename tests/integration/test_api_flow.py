@@ -84,6 +84,11 @@ class TestFullSessionFlow:
         assert mine["weekly"]["participated"] >= 1
         assert len(mine["sessions"]) >= 1
         assert mine["sessions"][0]["final_stance"] == "oppose"
+        labels = {o["key"]: o["label"] for o in seeded_topics[topic_id]["options"]}
+        assert mine["sessions"][0]["initial_stance_label"] == labels["support"]
+        assert mine["sessions"][0]["final_stance_label"] == labels["oppose"]
+        assert [m["role"] for m in after["messages"]] == ["user", "agent"] * 4
+        assert after["final_reason"] == "误差分布不明，先别用于淘汰"
         assert mine["weekly_note"] is None
 
     def test_rejudgment_same_stance_requires_certainty(self, client, seeded_topics):

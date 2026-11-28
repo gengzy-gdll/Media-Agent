@@ -90,10 +90,10 @@
     const o = optionOf(topic, key);
     return o ? o.label : key || "";
   }
-  function stanceChip(topic, key) {
+  function stanceChip(topic, key, label = "") {
     if (!key) return `<span class="chip">未表态</span>`;
     const cls = key === "support" ? "chip-support" : key === "oppose" ? "chip-oppose" : "chip-violet";
-    return `<span class="chip ${cls}">${esc(stanceLabel(topic, key))}</span>`;
+    return `<span class="chip ${cls}">${esc(label || stanceLabel(topic, key))}</span>`;
   }
 
   function stopTimers() {
@@ -406,6 +406,17 @@
   }
 
   /* ================= 判断会话 ================= */
+  function sessionMessagesHtml(messages) {
+    return messages.map((m) => `
+      <div class="msg ${m.role === "user" ? "user" : "agent"}">
+        <div class="who">${m.role === "user" ? "你" : "反"}</div>
+        <div>
+          <div class="bubble">${esc(m.content)}</div>
+          <div class="stamp">${m.role === "user" ? "你" : "反方 Agent"} · ${fmtTime(m.created_at)}</div>
+        </div>
+      </div>`).join("");
+  }
+
   async function pageSession(id) {
     const s = await API.session(id);
     const t = s.topic;
@@ -417,14 +428,7 @@
       return `<i class="${used ? "used" : ""} ${now ? "now" : ""}"></i>`;
     }).join("");
 
-    const chat = (s.messages || []).map((m) => `
-      <div class="msg ${m.role === "user" ? "user" : "agent"}">
-        <div class="who">${m.role === "user" ? "你" : "反"}</div>
-        <div>
-          <div class="bubble">${esc(m.content)}</div>
-          <div class="stamp">${m.role === "user" ? "你" : "反方 Agent"} · ${fmtTime(m.created_at)}</div>
-        </div>
-      </div>`).join("");
+    const chat = sessionMessagesHtml(s.messages || []);
 
     let controls = "";
     if (!s.finished_at) {
@@ -1120,20 +1124,28 @@
         </div>`;
     };
 
-    const sessionItem = (s) => `
+    const sessionItem = (s) => {
+      const topic = topics.find((t) => t.id === s.topic_id);
+      return `
       <div class="history-item">
         <div class="h-row">
           <span class="h-title">${esc(s.topic_title)}</span>
-          ${stanceChip(null, s.initial_stance)}
+          ${stanceChip(topic, s.initial_stance, s.initial_stance_label)}
           <span class="faint">→</span>
-          ${s.finished ? stanceChip(null, s.final_stance) : '<span class="chip">进行中</span>'}
+          ${s.finished ? stanceChip(topic, s.final_stance, s.final_stance_label) : '<span class="chip">进行中</span>'}
           ${s.changed ? '<span class="chip chip-gold">改变了立场</span>' : ""}
           ${s.certainty_label ? `<span class="chip chip-violet">${esc(s.certainty_label)}</span>` : ""}
           <span class="faint">${fmtTime(s.created_at)}</span>
           ${!s.finished ? `<button class="btn btn-sm btn-danger" data-del-session="${esc(s.id)}">删除</button>` : ""}
         </div>
         <div class="h-detail">反方挑战 ${s.rounds_used}/${s.max_rounds} 轮${s.state_label ? ` · ${esc(s.state_label)}` : ""}</div>
+        ${s.finished ? `
+          <details class="session-review" data-session-review="${esc(s.id)}">
+            <summary><span class="review-open">展开回顾</span><span class="review-close">收起回顾</span></summary>
+            <div class="session-review-body"></div>
+          </details>` : ""}
       </div>`;
+    };
 
     const debateItem = (dv) => `
       <div class="history-item">
@@ -1249,6 +1261,39 @@
       document.querySelectorAll("[data-group]").forEach((b) => { b.textContent = "按年龄段分组"; });
       // 重新绑定展开（简化：刷新整页）
     }
+
+    document.querySelectorAll("[data-session-review]").forEach((details) => {
+      const body = details.querySelector(".session-review-body");
+      let loading = false;
+      let loaded = false;
+
+      async function loadReview() {
+        if (loading || loaded) return;
+        loading = true;
+        body.innerHTML = '<p class="muted" role="status">正在加载对话…</p>';
+        try {
+          const session = await API.session(details.dataset.sessionReview);
+          const messages = session.messages || [];
+          const reason = session.final_stance && session.final_reason?.trim()
+            ? `<div class="session-review-reason"><strong>重新判断理由</strong><p>${esc(session.final_reason)}</p></div>` : "";
+          body.innerHTML = messages.length
+            ? `<div class="chat">${sessionMessagesHtml(messages)}</div>${reason}`
+            : '<p class="muted">没有保留对话。</p>';
+          loaded = true;
+        } catch {
+          body.innerHTML = '<p class="muted" role="status">加载对话失败。 <button type="button" class="btn btn-sm">重试</button></p>';
+          const retry = body.querySelector("button");
+          retry.onclick = loadReview;
+          if (details.open) retry.focus();
+        } finally {
+          loading = false;
+        }
+      }
+
+      details.addEventListener("toggle", () => {
+        if (details.open) loadReview();
+      });
+    });
 
     // 删除未完成会话
     document.querySelectorAll("[data-del-session]").forEach((btn) => {
