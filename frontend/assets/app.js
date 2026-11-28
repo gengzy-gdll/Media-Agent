@@ -1071,6 +1071,32 @@
   }
 
   /* ================= 数据统计 ================= */
+  function downloadSessionReview(session) {
+    const data = {
+      id: session.id,
+      topic: { id: session.topic_id, title: session.topic.title },
+      initial_judgment: {
+        stance: session.initial_stance,
+        stance_label: session.initial_stance_label,
+        reason: session.initial_reason,
+      },
+      final_judgment: {
+        stance: session.final_stance,
+        stance_label: session.final_stance_label,
+        reason: session.final_reason,
+        certainty_shift: session.certainty_shift,
+      },
+      messages: session.messages,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `session-${session.id}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function pageStats() { return renderStats(""); }
   async function pageStatsSub(sub) { return renderStats(sub); }
   async function renderStats(sub) {
@@ -1277,8 +1303,10 @@
           const reason = session.final_stance && session.final_reason?.trim()
             ? `<div class="session-review-reason"><strong>重新判断理由</strong><p>${esc(session.final_reason)}</p></div>` : "";
           body.innerHTML = messages.length
-            ? `<div class="chat">${sessionMessagesHtml(messages)}</div>${reason}`
+            ? `<div class="chat">${sessionMessagesHtml(messages)}</div>${reason}<div class="session-controls"><button type="button" class="btn btn-sm" data-export-review>导出 JSON</button></div>`
             : '<p class="muted">没有保留对话。</p>';
+          const exportButton = body.querySelector("[data-export-review]");
+          if (exportButton) exportButton.onclick = () => downloadSessionReview(session);
           loaded = true;
         } catch {
           body.innerHTML = '<p class="muted" role="status">加载对话失败。 <button type="button" class="btn btn-sm">重试</button></p>';
