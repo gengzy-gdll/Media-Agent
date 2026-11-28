@@ -411,14 +411,23 @@
       <div class="msg ${m.role === "user" ? "user" : "agent"}">
         <div class="who">${m.role === "user" ? "你" : "反"}</div>
         <div>
-          <div class="bubble">${esc(m.content)}</div>
+          <div class="bubble">${m.role === "agent" && m.turn ? `<div class="challenge-turn">
+              <div>${esc(m.turn.reply)}</div>
+              ${m.turn.position ? `<div><strong>反方论点</strong> ${esc(m.turn.position)}</div>` : ""}
+              <div><strong>${m.state === "reason_clarification" ? "理由确认" : "质问"}</strong> ${esc(m.turn.challenge)}</div>
+            </div>` : esc(m.content)}</div>
           <div class="stamp">${m.role === "user" ? "你" : "反方 Agent"} · ${fmtTime(m.created_at)}</div>
         </div>
       </div>`).join("");
   }
 
-  async function pageSession(id) {
-    const s = await API.session(id);
+  function currentReplyOptions(session) {
+    const latest = session.messages?.at(-1);
+    return latest?.role === "agent" && latest.state === session.state ? latest.turn?.options || [] : [];
+  }
+
+  async function pageSession(id, response) {
+    const s = response || await API.session(id);
     const t = s.topic;
     const meta = STATE_META[s.state] || { name: s.state, desc: "" };
 
@@ -438,10 +447,18 @@
           <label class="field"><span>你的理由</span><textarea id="reason-input">${esc(s.initial_reason || "")}</textarea></label>
           <button class="btn btn-primary" id="btn-rejudge">提交初始判断</button>`;
       } else if (["reason_clarification", "counter_argument", "condition_change"].includes(s.state)) {
+        const options = currentReplyOptions(s);
         controls = `
-          <label class="field"><span>回应反方</span><textarea id="chat-input" placeholder="输入你的回应"></textarea></label>
+          ${options.length ? `
+            <div class="session-controls quick-replies" role="group" aria-label="快捷回应">
+              ${options.map((option, index) => `<button type="button" class="btn" data-reply-index="${index}">${esc(option)}</button>`).join("")}
+              <button type="button" class="btn btn-ghost" id="btn-other-reply" aria-expanded="false" aria-controls="chat-compose">其他</button>
+            </div>` : ""}
+          <div id="chat-compose"${options.length ? " hidden" : ""}>
+            <label class="field"><span>回应反方</span><textarea id="chat-input" placeholder="输入你的回应"></textarea></label>
+            <button type="button" class="btn btn-primary" id="btn-send">发送</button>
+          </div>
           <div class="session-controls">
-            <button class="btn btn-primary" id="btn-send">发送</button>
             <button class="btn btn-ghost" id="btn-end">结束讨论，去重新判断</button>
             <button class="btn btn-ghost" id="btn-nojudge">暂不判断</button>
             <span class="intensity-pick">挑战强度：
@@ -510,24 +527,37 @@
 
     const sendBtn = document.getElementById("btn-send");
     if (sendBtn) {
-      sendBtn.onclick = async () => {
-        const input = document.getElementById("chat-input");
-        const text = input.value.trim();
+      const input = document.getElementById("chat-input");
+      const options = currentReplyOptions(s);
+      const replyButtons = [...document.querySelectorAll("#controls [data-reply-index]")];
+      const other = document.getElementById("btn-other-reply");
+      const buttons = [sendBtn, ...replyButtons];
+      if (other) {
+        buttons.push(other);
+        other.onclick = () => {
+          document.getElementById("chat-compose").hidden = false;
+          other.setAttribute("aria-expanded", "true");
+          input.focus();
+        };
+      }
+      async function submitReply(text) {
+        if (sendBtn.disabled) return;
         if (!text) { toast("先写下你的回应", "err"); return; }
-        sendBtn.disabled = true;
+        buttons.forEach((button) => { button.disabled = true; });
         try {
           const d = await API.sessionMessage(s.id, text);
+          await pageSession(s.id, d);
           const notes = document.getElementById("notes");
-          notes.innerHTML = (d.notes || []).map((n) => `<div class="notice blue">※ ${esc(n)}</div>`).join("");
-          input.value = "";
-          if (d.state === "rejudgment") {
-            notes.insertAdjacentHTML("beforeend", `<div class="notice">讨论到此为止——下面是重新判断。</div>`);
-            setTimeout(refresh, 900);
-          } else {
-            refresh();
-          }
-        } catch (e) { sendBtn.disabled = false; handleErr(e); }
-      };
+          if (notes) notes.innerHTML = (d.notes || []).map((n) => `<div class="notice blue">※ ${esc(n)}</div>`).join("");
+        } catch (e) {
+          buttons.forEach((button) => { button.disabled = false; });
+          handleErr(e);
+        }
+      }
+      sendBtn.onclick = () => submitReply(input.value.trim());
+      replyButtons.forEach((button) => {
+        button.onclick = () => submitReply(options[Number(button.dataset.replyIndex)]);
+      });
     }
     const endBtn = document.getElementById("btn-end");
     if (endBtn) {
