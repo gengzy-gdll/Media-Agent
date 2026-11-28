@@ -9,9 +9,42 @@
 
 from __future__ import annotations
 
+import logging
+
 import httpx
 
 from . import config
+
+logger = logging.getLogger(__name__)
+
+
+def _log_value(value: object, limit: int) -> str:
+    if not isinstance(value, (str, int)):
+        return "-"
+    text = str(value)
+    if config.MODEL_API_KEY:
+        text = text.replace(config.MODEL_API_KEY, "[REDACTED]")
+    return " ".join(text.split())[:limit] or "-"
+
+
+def _log_http_error(response: httpx.Response, attempt: int, attempts: int) -> None:
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        error = {}
+    logger.warning(
+        "LLM API returned HTTP %s (attempt %s/%s) code=%r message=%r request_id=%r retry_after=%r",
+        response.status_code,
+        attempt,
+        attempts,
+        _log_value(error.get("code"), 64),
+        _log_value(error.get("message"), 300),
+        _log_value(response.headers.get("x-request-id"), 128),
+        _log_value(response.headers.get("retry-after"), 64),
+    )
 
 
 class LLMError(Exception):
@@ -55,10 +88,12 @@ def chat(
 
     attempts = config.LLM_MAX_RETRIES + 1
     last_error = "unknown"
-    for _ in range(attempts):
+    for attempt in range(1, attempts + 1):
         try:
             with httpx.Client(timeout=config.LLM_TIMEOUT_SECONDS) as client:
                 resp = client.post(_endpoint(), json=payload, headers=headers)
+            if resp.status_code != 200:
+                _log_http_error(resp, attempt, attempts)
             if resp.status_code >= 400:
                 last_error = f"model_http_{resp.status_code}"
                 continue
