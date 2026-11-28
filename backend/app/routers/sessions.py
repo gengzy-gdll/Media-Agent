@@ -157,7 +157,7 @@ def submit_judgment(
     session.state = "reason_clarification"
     orchestrator.add_message(db, session.id, "user", body.reason or "（用户未填写理由）", "initial_judgment")
     step = orchestrator.clarification_step(db, topic, session, body.reason)
-    orchestrator.add_message(db, session.id, "agent", step.stored_content, "reason_clarification")
+    orchestrator.add_message(db, session.id, "agent", step.stored_content, session.state)
     db.commit()
     db.refresh(session)
     return session_payload(db, session, topic)

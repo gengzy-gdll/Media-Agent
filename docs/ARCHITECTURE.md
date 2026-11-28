@@ -33,9 +33,9 @@
 
 ```text
 initial_judgment（第一判断：支持/反对 + 理由）
-  -> reason_clarification（理由澄清，1 问 1 答）
+  -> reason_clarification（理由不明确时，1 问 1 答）
   -> counter_argument（反方挑战，1–5 轮，用户可调、只能下调）
-  -> condition_change（条件变化）
+  -> condition_change（可选，计入挑战额度）
   -> rejudgment（重新判断）
   -> feedback（反馈）-> done
 ```
@@ -45,7 +45,7 @@ initial_judgment（第一判断：支持/反对 + 理由）
   （more_certain / no_change / understand_other），缺答 422。
 - 任何阶段用户都可以：退出讨论（跳到重新判断）、暂不判断、降低强度、删除会话。
 
-- 澄清、反方挑战与条件变化的模型消息可包含 `turn`，其中 `reply` 是对用户理由的回应，`position` 是反方论点和依据（澄清时可为空），`challenge` 是质问或理由确认，`options` 是三个可直接提交的用户回应。接口同时返回纯文本 `content`。点选回应时向现有发言接口提交对应的 `text`。旧消息、复盘及降级脚本通过 `content` 返回。
+- 澄清、反方挑战与条件变化的模型消息可包含 `turn`，其中 `reply` 是对用户理由的回应，`position` 是反方论点和依据（澄清时可为空），`challenge` 是质问或理由确认，`options` 是三个可直接提交的用户回应。接口同时返回纯文本 `content`。理由明确时可直接进入挑战。用户明确改判后，后端检查所引原文与对立关系，保存本轮站位，返回 `turn.agent_stance` 及 `agent_stance_label`。假设与局部让步不改变原议题立场。点选回应时向现有发言接口提交对应的 `text`。旧消息、复盘及降级脚本通过 `content` 返回。
 
 ## 辩论匹配
 

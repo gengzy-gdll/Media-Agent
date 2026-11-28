@@ -23,6 +23,7 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
         "options": ["算有限的进步", "仍须理解证明", "要看研究路线的重要性"],
     }
     model_turn = dict(turn)
+    model_turn.update(opening="counter_argument", agent_stance="support")
     if invalid == "missing":
         del model_turn["challenge"]
     elif invalid == "duplicate":
@@ -41,8 +42,10 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
         assert "turn" not in message
         assert "降级模式" in message["content"]
         return
+    turn["agent_stance"] = "support"
     assert message["turn"] == turn
     assert message["content"] == "\n\n".join(turn[key] for key in ("reply", "position", "challenge"))
+    model_turn.pop("opening")
     response = client.post(f"{path}/messages", json={"text": turn["options"][0]}, headers=headers)
     assert response.status_code == 200
     body = response.json()
@@ -59,6 +62,61 @@ def test_legacy_agent_message(client, seeded_topics):
     message = client.get(path, headers=headers).json()["messages"][-1]
     assert "turn" not in message
     assert "进步" in message["content"]
+
+
+@pytest.mark.parametrize(("initial", "opposite"), [("support", "oppose"), ("oppose", "support")])
+def test_debate_opens_and_switches_only_on_explicit_change(client, seeded_topics, monkeypatch, initial, opposite):
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 5}, headers=headers).json()["id"]
+    path = f"/api/sessions/{sid}"
+    changed = "我改为反对" if opposite == "oppose" else "我改为支持"
+    turn = {"reply": "这条理由不足以支持结论。", "position": "成果应按其作用评价。",
+            "challenge": "愿意接受多大的代价？", "options": ["可以接受", "难以接受", "取决于代价"]}
+    outputs = iter([
+        dict(turn, opening="counter_argument", agent_stance=opposite),
+        dict(turn, agent_stance=opposite),
+        dict(turn, agent_stance=initial, stance_change={"stance": opposite, "quote": changed}),
+        dict(turn, agent_stance=initial, stance_change={"stance": opposite, "quote": changed}),
+        dict(turn, agent_stance=initial),
+    ])
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: json.dumps(next(outputs)))
+    body = client.post(f"{path}/judgment", json={"stance": initial, "reason": "研究价值取决于后续使用"}, headers=headers).json()
+    assert body["state"] == "counter_argument"
+    assert body["rounds_used"] == 1
+    assert body["messages"][-1]["turn"]["agent_stance"] == opposite
+    for text, agent in [("假设可以复核，我会动摇", opposite), ("我承认有这个风险", None),
+                        (changed, initial), ("还要考虑教学", initial)]:
+        body = client.post(f"{path}/messages", json={"text": text}, headers=headers).json()
+        message = body["messages"][-1]
+        if agent is None:
+            assert body["degraded"] and "turn" not in message
+        else:
+            assert message["turn"]["agent_stance"] == agent
+        assert client.get(path, headers=headers).json()["messages"][-1] == message
+    assert body["rounds_used"] == 5
+
+
+def test_missing_reason_and_single_challenge_round(client, seeded_topics, monkeypatch):
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 1}, headers=headers).json()["id"]
+    path = f"/api/sessions/{sid}"
+    options = ["重视可验证性", "重视可解释性", "考虑研究应用"]
+    outputs = iter([
+        json.dumps(dict(reply="", position="", challenge="你依据什么判断？", options=options,
+                        opening="reason_clarification", agent_stance="oppose")),
+        json.dumps(dict(reply="可验证性不足以保证研究价值。", position="可理解性影响知识传承。",
+                        challenge="何种情况下只验证结果就够了？", options=options, agent_stance="oppose")),
+        "双方分歧是如何衡量科学进步。",
+    ])
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: next(outputs))
+    body = client.post(f"{path}/judgment", json={"stance": "support"}, headers=headers).json()
+    assert body["state"] == "reason_clarification" and body["rounds_used"] == 0
+    assert body["messages"][-1]["content"] == "你依据什么判断？"
+    for text, state in [(options[0], "counter_argument"), (options[2], "rejudgment")]:
+        body = client.post(f"{path}/messages", json={"text": text}, headers=headers).json()
+        assert body["state"] == state and body["rounds_used"] == 1
 
 
 class TestTopicVisibility:

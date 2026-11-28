@@ -24,7 +24,7 @@
     understand_other: "更能理解对方立场",
   };
   const STATE_META = {
-    initial_judgment: { name: "初始判断", desc: "选择立场并填写理由" },
+    initial_judgment: { name: "初始判断", desc: "选择立场，可补充理由" },
     reason_clarification: { name: "理由澄清", desc: "请回答 Agent 针对你理由的澄清问题" },
     counter_argument: { name: "反方挑战", desc: "请回应 Agent 提出的反对理由" },
     condition_change: { name: "条件变化", desc: "假设条件变化，请考虑是否调整立场" },
@@ -305,7 +305,7 @@
           <div class="stance-stage" id="stance-stage">${stanceStageHtml(t)}</div>
           <div id="reason-box" style="display:none">
             <label class="field"><span>你的理由（会被 Agent 认真对待）</span>
-              <textarea id="reason-input" maxlength="1000" placeholder="请填写你的理由"></textarea>
+              <textarea id="reason-input" maxlength="1000" placeholder="可填写你的理由"></textarea>
             </label>
             <div class="session-controls">
               <button class="btn btn-primary btn-lg" id="btn-start">开始判断</button>
@@ -350,7 +350,6 @@
       if (!requireAuth("开始判断前请先登录")) return;
       if (!picked) { toast("请先选择立场", "err"); return; }
       const reason = document.getElementById("reason-input").value.trim();
-      if (!reason) { toast("请写下你的理由——它是对话的起点", "err"); return; }
       try {
         const intensity = document.getElementById("intensity-sel").value;
         const s = await API.createSession(t.id, { intensity, max_rounds: 3 });
@@ -411,12 +410,8 @@
       <div class="msg ${m.role === "user" ? "user" : "agent"}">
         <div class="who">${m.role === "user" ? "你" : "反"}</div>
         <div>
-          <div class="bubble">${m.role === "agent" && m.turn ? `<div class="challenge-turn">
-              <div>${esc(m.turn.reply)}</div>
-              ${m.turn.position ? `<div><strong>反方论点</strong> ${esc(m.turn.position)}</div>` : ""}
-              <div><strong>${m.state === "reason_clarification" ? "理由确认" : "质问"}</strong> ${esc(m.turn.challenge)}</div>
-            </div>` : esc(m.content)}</div>
-          <div class="stamp">${m.role === "user" ? "你" : "反方 Agent"} · ${fmtTime(m.created_at)}</div>
+          <div class="bubble">${esc(m.content)}</div>
+          <div class="stamp">${m.role === "user" ? "你" : "反方 Agent"}${m.agent_stance_label ? ` · ${esc(m.agent_stance_label)}` : ""} · ${fmtTime(m.created_at)}</div>
         </div>
       </div>`).join("");
   }
@@ -649,7 +644,6 @@
         const stanceCard = stage.querySelector(".selected-support, .selected-oppose");
         if (!stanceCard) { toast("请先选择立场", "err"); return; }
         const reason = document.getElementById("reason-input").value.trim();
-        if (!reason) { toast("请写下理由", "err"); return; }
         try {
           await API.judgment(s.id, stanceCard.dataset.key, reason);
           refresh();

@@ -63,52 +63,47 @@ def _topic_material(topic) -> str:
     )
 
 
-def challenge_turn_format() -> str:
+def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, missing_reason: bool) -> str:
+    task = "直接进入反方辩论。"
+    if opening:
+        task = (
+            "理由缺失，只能澄清。" if missing_reason else
+            "判断理由是否明确。只有缺少可针对的理由时才澄清，否则首轮直接反驳。"
+        )
+        task += ' 首轮字段 opening 必须为 reason_clarification 或 counter_argument。'
+    elif condition:
+        task += "明确标注一个假设，说明改变的条件，并用它检验原判断。"
+    fields = "agent_stance, options, reply, position, challenge"
     return (
-        '\n只输出一个 JSON 对象，字段为 reply（回应用户的理由）、position（反方论点和依据，'
-        '理由澄清时填空字符串）、challenge（一个质问，理由澄清时为确认理由）、'
-        'options（三条不同的字符串）。每个选项不超过 60 字，以用户口吻提供可以直接提交的完整回应，'
-        '覆盖对本轮分歧的不同看法，且不要包含“其他”。'
-    )
-
-
-def clarification_prompt(topic) -> str:
-    return (
-        _base_rules()
-        + _topic_material(topic)
-        + "\n当前任务：理由澄清。用户已给出初始立场和理由。请：\n"
-        "1. 用一两句话准确复述用户的理由（不添加用户没说的内容）；\n"
-        "2. 提出一个澄清问题，帮助用户说清理由中最关键的一步（例如：这个理由依赖于哪个前提？"
-        "它对材料中的哪些利益相关者成立？）；\n"
-        "3. 只问一个问题，总字数不超过 150 字；不要给出任何挑战或反例；不要评价用户立场。\n"
-    )
-
-
-def counter_prompt(topic, intensity: str, round_no: int, max_rounds: int) -> str:
-    remaining = max(0, max_rounds - round_no)
-    return (
-        _base_rules()
-        + _topic_material(topic)
-        + f"\n当前任务：反方挑战（第 {round_no}/{max_rounds} 轮）。{INTENSITY_RULES.get(intensity, INTENSITY_RULES['balanced'])}\n"
-        "要求：\n"
-        "1. 站在与用户相反或不同的立场，针对用户上一条发言中最核心的一步提出挑战；\n"
-        "2. 只能使用议题材料中的事实，或使用“如果……那么……”式的假设推演；\n"
-        "3. 先说清反方主张及其依据，再用一个针对该理由的质问检验原判断。不要替用户下结论；\n"
-        f"4. 总字数不超过 {config.MAX_AGENT_CHARS_SESSION} 字；这是倒数提示：本轮之后剩余 {remaining} 轮，"
-        "当轮数临近耗尽时语气收敛，为后续“条件变化”留出空间。\n"
-    )
-
-
-def condition_prompt(topic) -> str:
-    return (
-        _base_rules()
-        + _topic_material(topic)
-        + "\n当前任务：条件变化。请：\n"
-        "1. 引入一个会改变判断边界的新条件（例如：加入人工复核与申诉机制、公开筛选规则、"
-        "限定适用范围、改变数据授权方式等——必须与议题材料中的利益相关者与事实相关，不得凭空编造事实）；\n"
-        "2. 用不超过两句话说明这个条件如何影响议题中的关键取舍；\n"
-        "3. 标明这是一个假设，明确反方主张及其依据，并作一次针对判断边界的质问。\n"
-        f"4. 总字数不超过 {config.MAX_AGENT_CHARS_SESSION} 字。\n"
+        _base_rules() + f"\n输出一个 JSON 对象，按顺序填写全部必填键 [{fields}]。"
+        "options 用第一人称写三条陈述句，覆盖维持原判断、限定成立条件、改变或暂缓判断。\n"
+        + _topic_material(topic) + "\n" + task + "\n"
+        "只输出一个 JSON 对象。reply 开头直接反驳最新理由的关键推理，省略复述、附和和标题。"
+        "position 用自己的对立立场论证，challenge 只给一个紧扣同一分歧的质问。三段自然衔接。"
+        "强度只影响措辞，任何强度都必须有反驳。"
+        f"当前措辞强度为 {intensity}。"
+        "质问要逼近伦理原则及边界，要求说明谁能让谁承担代价、用什么标准取舍，"
+        "或用角色互换和原则冲突检验一致性。若增加透明度或申诉就能轻易化解质问，"
+        "直接把这些措施设为已完成，再检验剩余代价。沿用用户已给定的保障措施，追究保障之后仍存在的冲突。"
+        "例如假设两种奖学金初筛都允许解释与复核，AI 复核后总体误拒较少，"
+        "但原本处于不利地位的学生误拒风险上升。"
+        "反对方的具体反驳是：少误拒几个人，并没有说明误拒落在谁头上。"
+        "反方立论是：受教育机会本来就较少的群体，有理由要求学校优先避免进一步压缩他们的机会。"
+        "质问是：在什么条件下，学校有正当理由让这群学生承担更高的误拒风险，以换取更少的总体误拒？"
+        "反过来，若用户以个别群体风险上升为由反对，支持方可以反驳：坚持人工也有代价，"
+        "它会多拒掉一批本来有资格的学生。支持方应为减少这些实际损失立论，"
+        "质问是：为了避免一个群体风险上升，学校可以容许多少额外的实际误拒？"
+        "这些示例展示推理深度，按当前材料与发言选择具体分歧；所有已给定的保障在反例中均继续成立。"
+        "你的任务是为指定的反方站位辩护。先找出采纳用户结论会让谁受损，再用该后果反驳其判断标准。"
+        "质问必须针对用户坚持这一标准的代价。不要把质问写成如何修补你自己的方案。"
+        "agent_stance 必须是指定反方的 key。options 每条不超过60字，不含其他。"
+        "challenge 只能包含一个问号。reply 和 position 写完整论证，不写栏目标题。"
+        "澄清时 reply 和 position 为空，challenge 只问一个关键问题，"
+        "options 提供不同可能理由。"
+        "只有用户最新发言明确改变对原议题的判断时，才返回 stance_change 对象（stance 和 quote），"
+        "quote 是最新发言中明确表达改判的第一人称原文，随后站到新立场的对面。"
+        "假设、转述、犹疑、局部让步都不属于改判，省略 stance_change。首轮禁止改判。"
+        f"\n输出前确认全部键都已填写：{fields}。"
     )
 
 

@@ -1,7 +1,7 @@
 """Structured replies for the interactive judgment stages."""
 
 import json
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from .. import config, guardrails
 
@@ -11,6 +11,10 @@ class ChallengeTurn(TypedDict):
     position: str
     challenge: str
     options: list[str]
+    opening: NotRequired[str]
+    stance_change: NotRequired[dict]
+    agent_stance: NotRequired[str]
+    user_stance: NotRequired[str]
 
 
 _PREFIX = "@challenge-turn:v1\n"
@@ -36,7 +40,7 @@ def parse_turn(raw: str, max_chars: int, *, require_position: bool) -> Challenge
         return None
     reply, position, challenge = reply.strip(), position.strip(), challenge.strip()
     options = [option.strip() for option in options]
-    if not reply or not challenge or (require_position and not position):
+    if not challenge or (require_position and not (reply and position)):
         return None
     if not all(options) or len(set(options)) != 3 or "其他" in options:
         return None
@@ -49,6 +53,9 @@ def parse_turn(raw: str, max_chars: int, *, require_position: bool) -> Challenge
             return None
     if any(guardrails.CONTROL_CHARS.search(value) for value in (content, *options)):
         return None
+    for key in ('opening', 'stance_change', 'agent_stance', 'user_stance'):
+        if key in data:
+            turn[key] = data[key]
     return turn
 
 

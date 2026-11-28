@@ -1,13 +1,13 @@
 """Agent 编排器：状态机由后端规则执行，Agent 不直接决定状态。
 
 状态流转（docs/ARCHITECTURE.md）：
-  initial_judgment -> reason_clarification -> counter_argument(1..N 轮)
-  -> condition_change -> rejudgment -> feedback -> done
+  initial_judgment -> [reason_clarification] -> counter_argument
+  -> [condition_change] -> rejudgment -> feedback -> done
 
 约束由程序强制执行：
 - 反方挑战轮数上限（默认 3，1–5 由用户控制），澄清阶段仅 1 问 1 答；
 - 任何阶段用户都可以退出讨论 / 暂不判断 / 降低强度；
-- 模型失败或输出违规时，切换为议题自带挑战脚本（降级模式），状态不被重复写入。
+- 模型失败或输出违规时，明确标注降级。
 """
 
 from __future__ import annotations
@@ -112,43 +112,69 @@ def _script_message(topic: Topic, phase: str, index: int) -> str | None:
     return scripts[index % len(scripts)]
 
 
-def _generate_with_fallback(
-    system_prompt: str,
-    llm_user_content: str,
-    history: list[dict],
-    topic: Topic,
-    script_phase: str,
-    script_index: int,
-    max_chars: int,
-    initial_stance: str = "",
-) -> AgentStep:
-    """调用模型；失败或输出违规时回退到议题脚本。"""
-    note = None
-    structured = script_phase in ("clarification", "counter", "condition")
-    if structured:
-        system_prompt += prompts.challenge_turn_format()
-        llm_user_content = f"用户在原议题中的初始立场：{initial_stance}\n{llm_user_content}"
+def _model_reply(system: str, text: str, history: list[dict]) -> str:
+    return llm.chat(system=system, user_content=guardrails.wrap_untrusted(text),
+                    history=prompts.history_to_llm(history), max_tokens=config.MAX_AGENT_CHARS_SESSION * 2)
+
+
+def _challenge_step(db, topic, session, text, *, opening=False, condition=False) -> AgentStep:
+    history = session_history(db, session.id)
+    current = session.initial_stance
+    for message in reversed(history):
+        if message.get("user_stance"):
+            current = message["user_stance"]
+            break
+    opponent = opposite_stance(topic, current)
     if config.LLM_ENABLED:
+        system = f"用户当前立场：{current}。你的反方立场：{opponent}（{stance_label(topic, opponent)}）。\n"
+        if not opening:
+            for stance in ("support", "oppose"):
+                system += f" 用户明确改为 {stance} 时，你必须站 {opposite_stance(topic, stance)}。"
+        system += "\n" + prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
         try:
-            raw = llm.chat(
-                system=system_prompt,
-                user_content=llm_user_content,
-                history=history,
-                max_tokens=max_chars * 2,
-            )
-            if structured:
-                turn = challenge_turn.parse_turn(raw, max_chars, require_position=script_phase != "clarification")
-                if turn:
-                    return AgentStep(content=challenge_turn.turn_content(turn), degraded=False, turn=turn)
-            elif guardrails.check_agent_output(raw, max_chars)[0]:
-                return AgentStep(content=raw.strip(), degraded=False)
-            note = llm.summarize_error(llm.LLMError("guardrail_blocked"))
-        except llm.LLMError as exc:
-            note = llm.summarize_error(exc)
-    fallback = _script_message(topic, script_phase, script_index)
-    if fallback:
-        return AgentStep(content=fallback, degraded=True, note=note)
-    return AgentStep(content=guardrails.SAFETY_FALLBACK, degraded=True, note="缺少预设脚本")
+            raw = _model_reply(system, text, history)
+            turn = challenge_turn.parse_turn(raw, config.MAX_AGENT_CHARS_SESSION, require_position=False)
+            if turn:
+                phase = turn.pop("opening", None)
+                if opening and phase is None:
+                    phase = "counter_argument" if turn["reply"] and turn["position"] else "reason_clarification"
+                change = turn.pop("stance_change", None)
+                if change is not None:
+                    if opening or not isinstance(change, dict):
+                        raise ValueError("invalid stance change")
+                    stance, quote = change.get("stance"), change.get("quote")
+                    if not isinstance(stance, str) or not validate_stance(topic, stance) or stance == current:
+                        raise ValueError("invalid stance")
+                    if not isinstance(quote, str) or not quote.strip() or quote not in text:
+                        raise ValueError("missing evidence")
+                    current = stance
+                opponent = opposite_stance(topic, current)
+                clarify = opening and phase == "reason_clarification"
+                valid_phase = (phase is None if not opening else
+                               clarify or (phase == "counter_argument" and bool(text.strip())))
+                original_reason = text.strip().rstrip("。.!！")
+                if len(original_reason) >= 8:
+                    for punctuation in "。.!！":
+                        prefix = original_reason + punctuation
+                        if turn["reply"].startswith(prefix):
+                            turn["reply"] = turn["reply"][len(prefix):].lstrip()
+                            break
+                valid_body = not (turn["reply"] or turn["position"]) if clarify else bool(turn["reply"] and turn["position"])
+                question = turn["challenge"]
+                single_question = question.count("？") + question.count("?") == 1
+                exact_echo = bool(turn["reply"]) and turn["reply"].rstrip("。.!！") == original_reason
+                if valid_phase and valid_body and single_question and not exact_echo and turn.get("agent_stance") == opponent:
+                    turn["user_stance"] = current
+                    if opening and not clarify:
+                        session.state = "counter_argument"
+                        session.rounds_used = 1
+                    return AgentStep(challenge_turn.turn_content(turn), False, turn=turn)
+        except (llm.LLMError, ValueError):
+            pass
+    if opening:
+        script = _script_message(topic, "clarification", 0)
+        return AgentStep(script or "你的判断主要依据什么？", True)
+    return AgentStep("本轮未能生成反方发言。你可以继续说明理由，或结束讨论。", True)
 
 
 def add_message(db: DBSession, session_id: str, role: str, content: str, state: str) -> Message:
@@ -168,7 +194,8 @@ def session_history(db: DBSession, session_id: str) -> list[dict]:
     for message in rows:
         turn = message_turn(message)
         content = challenge_turn.turn_content(turn) if turn else message.content
-        history.append({"role": message.role, "content": content})
+        history.append({"role": message.role, "content": content,
+                        "user_stance": turn.get("user_stance") if turn else None})
     return history
 
 
@@ -188,79 +215,25 @@ def step_after_user_message(
 
     调用方负责：先保存用户消息，再调用本函数，最后保存 Agent 消息与状态。
     """
-    history = session_history(db, session.id)
-    wrapped = guardrails.wrap_untrusted(user_text)
+    if session.state not in CHAT_STATES:
+        raise ValueError(f"状态 {session.state} 不接受自由发言")
 
-    if session.state == "reason_clarification":
-        session.state = "counter_argument"
-        session.rounds_used = 1
-        step = _generate_with_fallback(
-            prompts.counter_prompt(topic, session.intensity, 1, session.max_rounds),
-            wrapped,
-            prompts.history_to_llm(history),
-            topic,
-            "counter",
-            0,
-            config.MAX_AGENT_CHARS_SESSION,
-            stance_label(topic, session.initial_stance),
-        )
-        return step
-
-    if session.state == "counter_argument":
-        session.rounds_used += 1
-        if session.rounds_used >= session.max_rounds:
-            session.state = "condition_change"
-            step = _generate_with_fallback(
-                prompts.condition_prompt(topic),
-                wrapped,
-                prompts.history_to_llm(history),
-                topic,
-                "condition",
-                session.rounds_used,
-                config.MAX_AGENT_CHARS_SESSION,
-                stance_label(topic, session.initial_stance),
-            )
-        else:
-            step = _generate_with_fallback(
-                prompts.counter_prompt(
-                    topic, session.intensity, session.rounds_used, session.max_rounds
-                ),
-                wrapped,
-                prompts.history_to_llm(history),
-                topic,
-                "counter",
-                session.rounds_used - 1,
-                config.MAX_AGENT_CHARS_SESSION,
-                stance_label(topic, session.initial_stance),
-            )
-        return step
-
-    if session.state == "condition_change":
+    if session.state == "condition_change" or session.rounds_used >= session.max_rounds:
         session.state = "rejudgment"
-        step = _generate_with_fallback(
-            prompts.recap_prompt(topic),
-            wrapped,
-            prompts.history_to_llm(history),
-            topic,
-            "recap",
-            0,
-            config.MAX_AGENT_CHARS_SESSION,
-        )
-        return step
+        if config.LLM_ENABLED:
+            try:
+                raw = _model_reply(prompts.recap_prompt(topic), user_text, session_history(db, session.id))
+                if guardrails.check_agent_output(raw, config.MAX_AGENT_CHARS_SESSION)[0]:
+                    return AgentStep(raw.strip(), False)
+            except llm.LLMError:
+                pass
+        return AgentStep(_script_message(topic, "recap", 0) or END_DISCUSSION_NOTE, True)
 
-    raise ValueError(f"状态 {session.state} 不接受自由发言")
+    session.rounds_used += 1
+    condition = session.rounds_used > 1 and session.rounds_used == session.max_rounds
+    session.state = "condition_change" if condition else "counter_argument"
+    return _challenge_step(db, topic, session, user_text, condition=condition)
 
 
 def clarification_step(db: DBSession, topic: Topic, session, user_reason: str) -> AgentStep:
-    """初始判断之后的第一条 Agent 消息：复述理由并提出一个澄清问题。"""
-    wrapped = guardrails.wrap_untrusted(user_reason or "（用户没有填写理由）")
-    return _generate_with_fallback(
-        prompts.clarification_prompt(topic),
-        wrapped,
-        [],
-        topic,
-        "clarification",
-        0,
-        config.MAX_AGENT_CHARS_SESSION,
-        stance_label(topic, session.initial_stance),
-    )
+    return _challenge_step(db, topic, session, user_reason, opening=True)

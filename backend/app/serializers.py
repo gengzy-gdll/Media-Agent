@@ -63,7 +63,7 @@ def topic_payload(topic: Topic, sources: list[Source]) -> dict:
     }
 
 
-def message_payload(m: Message, agent_label: str = "反方挑战 Agent（讨论辅助 · 非人类）") -> dict:
+def message_payload(m: Message, topic: Topic, agent_label: str = "反方挑战 Agent（讨论辅助 · 非人类）") -> dict:
     turn = message_turn(m)
     payload = {
         "id": m.id,
@@ -75,7 +75,9 @@ def message_payload(m: Message, agent_label: str = "反方挑战 Agent（讨论�
         "created_at": m.created_at.isoformat(),
     }
     if turn:
-        payload["turn"] = turn
+        payload["turn"] = {k: v for k, v in turn.items() if k != "user_stance"}
+        if turn.get("agent_stance") and m.state != "reason_clarification":
+            payload["agent_stance_label"] = stance_label(topic, turn["agent_stance"])
     return payload
 
 
@@ -113,7 +115,7 @@ def session_payload(
         "finished_at": session.finished_at.isoformat() if session.finished_at else None,
         "kept": bool(session.kept),
         "created_at": session.created_at.isoformat(),
-        "messages": [message_payload(m) for m in messages],
+        "messages": [message_payload(m, topic) for m in messages],
         "topic": topic_card(topic),
     }
 
