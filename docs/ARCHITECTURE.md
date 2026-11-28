@@ -45,6 +45,8 @@ initial_judgment（第一判断：支持/反对 + 理由）
   （more_certain / no_change / understand_other），缺答 422。
 - 任何阶段用户都可以：退出讨论（跳到重新判断）、暂不判断、降低强度、删除会话。
 
+- 澄清、反方挑战与条件变化的模型消息可包含 `turn`，其中 `reply` 是对用户理由的回应，`position` 是反方论点和依据（澄清时可为空），`challenge` 是质问或理由确认，`options` 是三个可直接提交的用户回应。接口同时返回纯文本 `content`。点选回应时向现有发言接口提交对应的 `text`。旧消息、复盘及降级脚本通过 `content` 返回。
+
 ## 辩论匹配
 
 - **人 vs Agent**：`POST /api/debates {mode:"agent"}` 即时开局；Agent 站到对立立场，

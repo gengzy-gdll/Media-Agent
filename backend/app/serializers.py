@@ -5,7 +5,8 @@ from __future__ import annotations
 from sqlalchemy.orm import Session as DBSession
 
 from .models import Debate, DebateMessage, DebateParticipant, Message, SessionRecord, Source, Topic
-from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, stance_label
+from .debate.challenge_turn import turn_content
+from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, message_turn, stance_label
 
 
 def source_payload(s: Source) -> dict:
@@ -63,15 +64,19 @@ def topic_payload(topic: Topic, sources: list[Source]) -> dict:
 
 
 def message_payload(m: Message, agent_label: str = "反方挑战 Agent（讨论辅助 · 非人类）") -> dict:
-    return {
+    turn = message_turn(m)
+    payload = {
         "id": m.id,
         "role": m.role,
-        "content": m.content,
+        "content": turn_content(turn) if turn else m.content,
         "state": m.state,
         "state_label": PHASE_STATE_LABELS.get(m.state, m.state),
         "agent_label": agent_label if m.role == "agent" else None,
         "created_at": m.created_at.isoformat(),
     }
+    if turn:
+        payload["turn"] = turn
+    return payload
 
 
 def session_payload(

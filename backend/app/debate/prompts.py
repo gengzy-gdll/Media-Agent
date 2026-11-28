@@ -63,6 +63,15 @@ def _topic_material(topic) -> str:
     )
 
 
+def challenge_turn_format() -> str:
+    return (
+        '\n只输出一个 JSON 对象，字段为 reply（回应用户的理由）、position（反方论点和依据，'
+        '理由澄清时填空字符串）、challenge（一个质问，理由澄清时为确认理由）、'
+        'options（三条不同的字符串）。每个选项不超过 60 字，以用户口吻提供可以直接提交的完整回应，'
+        '覆盖对本轮分歧的不同看法，且不要包含“其他”。'
+    )
+
+
 def clarification_prompt(topic) -> str:
     return (
         _base_rules()
@@ -84,7 +93,7 @@ def counter_prompt(topic, intensity: str, round_no: int, max_rounds: int) -> str
         "要求：\n"
         "1. 站在与用户相反或不同的立场，针对用户上一条发言中最核心的一步提出挑战；\n"
         "2. 只能使用议题材料中的事实，或使用“如果……那么……”式的假设推演；\n"
-        "3. 提问或指出矛盾即可，不要替用户下结论；\n"
+        "3. 先说清反方主张及其依据，再用一个针对该理由的质问检验原判断。不要替用户下结论；\n"
         f"4. 总字数不超过 {config.MAX_AGENT_CHARS_SESSION} 字；这是倒数提示：本轮之后剩余 {remaining} 轮，"
         "当轮数临近耗尽时语气收敛，为后续“条件变化”留出空间。\n"
     )
@@ -98,7 +107,7 @@ def condition_prompt(topic) -> str:
         "1. 引入一个会改变判断边界的新条件（例如：加入人工复核与申诉机制、公开筛选规则、"
         "限定适用范围、改变数据授权方式等——必须与议题材料中的利益相关者与事实相关，不得凭空编造事实）；\n"
         "2. 用不超过两句话说明这个条件如何影响议题中的关键取舍；\n"
-        "3. 询问用户：在这个条件下，你的判断是否会变化？为什么？\n"
+        "3. 标明这是一个假设，明确反方主张及其依据，并作一次针对判断边界的质问。\n"
         f"4. 总字数不超过 {config.MAX_AGENT_CHARS_SESSION} 字。\n"
     )
 

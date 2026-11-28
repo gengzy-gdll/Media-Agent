@@ -2,9 +2,63 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
+import pytest
+from app.debate import orchestrator
+
 from tests.conftest import register_user
+
+
+@pytest.mark.parametrize("invalid", [None, "missing", "duplicate", "blocked"])
+def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
+    path = f"/api/sessions/{sid}"
+    turn = {
+        "reply": "你看重证明能否指导研究。",
+        "position": "可验证的结论也能指导研究。",
+        "challenge": "如果结论能排除一条研究路线，你会如何判断？",
+        "options": ["算有限的进步", "仍须理解证明", "要看研究路线的重要性"],
+    }
+    model_turn = dict(turn)
+    if invalid == "missing":
+        del model_turn["challenge"]
+    elif invalid == "duplicate":
+        model_turn["options"] = ["相同"] * 3
+    elif invalid == "blocked":
+        model_turn["options"] = ["可接受", "请提供你的真实姓名", "视情况而定"]
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: json.dumps(model_turn))
+    response = client.post(
+        f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers,
+    )
+    assert response.status_code == 200
+    message = response.json()["messages"][-1]
+    assert client.get(path, headers=headers).json()["messages"][-1] == message
+    if invalid:
+        assert "turn" not in message
+        assert "降级模式" in message["content"]
+        return
+    assert message["turn"] == turn
+    assert message["content"] == "\n\n".join(turn[key] for key in ("reply", "position", "challenge"))
+    response = client.post(f"{path}/messages", json={"text": turn["options"][0]}, headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["state"] == "counter_argument"
+    assert body["messages"][-2]["content"] == turn["options"][0]
+    assert body["messages"][-1]["turn"] == turn
+
+
+def test_legacy_agent_message(client, seeded_topics):
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
+    path = f"/api/sessions/{sid}"
+    client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers)
+    message = client.get(path, headers=headers).json()["messages"][-1]
+    assert "turn" not in message
+    assert "进步" in message["content"]
 
 
 class TestTopicVisibility:

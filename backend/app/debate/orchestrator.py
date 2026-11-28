@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from .. import config, guardrails, llm
 from ..models import Message, Topic
-from . import prompts
+from . import challenge_turn, prompts
 
 STATES = (
     "initial_judgment",
@@ -59,6 +59,15 @@ class AgentStep:
     content: str
     degraded: bool
     note: str | None = None
+    turn: challenge_turn.ChallengeTurn | None = None
+
+    @property
+    def stored_content(self) -> str:
+        if self.turn:
+            return challenge_turn.encode_turn(self.turn)
+        if self.degraded and not self.content.startswith("（降级模式"):
+            return f"（降级模式）{self.content}"
+        return self.content
 
 
 def validate_stance(topic: Topic, stance: str) -> bool:
@@ -111,9 +120,14 @@ def _generate_with_fallback(
     script_phase: str,
     script_index: int,
     max_chars: int,
+    initial_stance: str = "",
 ) -> AgentStep:
     """调用模型；失败或输出违规时回退到议题脚本。"""
     note = None
+    structured = script_phase in ("clarification", "counter", "condition")
+    if structured:
+        system_prompt += prompts.challenge_turn_format()
+        llm_user_content = f"用户在原议题中的初始立场：{initial_stance}\n{llm_user_content}"
     if config.LLM_ENABLED:
         try:
             raw = llm.chat(
@@ -122,14 +136,13 @@ def _generate_with_fallback(
                 history=history,
                 max_tokens=max_chars * 2,
             )
-            ok, _reason = guardrails.check_agent_output(raw, max_chars)
-            if ok:
+            if structured:
+                turn = challenge_turn.parse_turn(raw, max_chars, require_position=script_phase != "clarification")
+                if turn:
+                    return AgentStep(content=challenge_turn.turn_content(turn), degraded=False, turn=turn)
+            elif guardrails.check_agent_output(raw, max_chars)[0]:
                 return AgentStep(content=raw.strip(), degraded=False)
             note = llm.summarize_error(llm.LLMError("guardrail_blocked"))
-            fallback = _script_message(topic, script_phase, script_index)
-            if fallback:
-                return AgentStep(content=fallback, degraded=True, note=note)
-            return AgentStep(content=guardrails.SAFETY_FALLBACK, degraded=True, note=note)
         except llm.LLMError as exc:
             note = llm.summarize_error(exc)
     fallback = _script_message(topic, script_phase, script_index)
@@ -151,7 +164,18 @@ def session_history(db: DBSession, session_id: str) -> list[dict]:
         .order_by(Message.id.asc())
         .all()
     )
-    return [{"role": m.role, "content": m.content} for m in rows]
+    history = []
+    for message in rows:
+        turn = message_turn(message)
+        content = challenge_turn.turn_content(turn) if turn else message.content
+        history.append({"role": message.role, "content": content})
+    return history
+
+
+def message_turn(message: Message) -> challenge_turn.ChallengeTurn | None:
+    if message.role == "agent" and message.state in CHAT_STATES:
+        return challenge_turn.read_turn(message.content)
+    return None
 
 
 def step_after_user_message(
@@ -178,6 +202,7 @@ def step_after_user_message(
             "counter",
             0,
             config.MAX_AGENT_CHARS_SESSION,
+            stance_label(topic, session.initial_stance),
         )
         return step
 
@@ -193,6 +218,7 @@ def step_after_user_message(
                 "condition",
                 session.rounds_used,
                 config.MAX_AGENT_CHARS_SESSION,
+                stance_label(topic, session.initial_stance),
             )
         else:
             step = _generate_with_fallback(
@@ -205,6 +231,7 @@ def step_after_user_message(
                 "counter",
                 session.rounds_used - 1,
                 config.MAX_AGENT_CHARS_SESSION,
+                stance_label(topic, session.initial_stance),
             )
         return step
 
@@ -235,4 +262,5 @@ def clarification_step(db: DBSession, topic: Topic, session, user_reason: str) -
         "clarification",
         0,
         config.MAX_AGENT_CHARS_SESSION,
+        stance_label(topic, session.initial_stance),
     )

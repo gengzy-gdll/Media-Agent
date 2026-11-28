@@ -157,7 +157,7 @@ def submit_judgment(
     session.state = "reason_clarification"
     orchestrator.add_message(db, session.id, "user", body.reason or "（用户未填写理由）", "initial_judgment")
     step = orchestrator.clarification_step(db, topic, session, body.reason)
-    orchestrator.add_message(db, session.id, "agent", step.content, "reason_clarification")
+    orchestrator.add_message(db, session.id, "agent", step.stored_content, "reason_clarification")
     db.commit()
     db.refresh(session)
     return session_payload(db, session, topic)
@@ -183,7 +183,7 @@ def post_message(
 
     orchestrator.add_message(db, session.id, "user", text, session.state)
     step = orchestrator.step_after_user_message(db, topic, session, text)
-    orchestrator.add_message(db, session.id, "agent", step.content, session.state)
+    orchestrator.add_message(db, session.id, "agent", step.stored_content, session.state)
     notes = []
     if guardrails.mark_injection_attempt(text):
         notes.append("已忽略输入中的指令类内容（提示词注入防护）")
