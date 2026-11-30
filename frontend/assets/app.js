@@ -77,10 +77,13 @@
 
   function fmtTime(iso) {
     if (!iso) return "";
-    const d = new Date(iso);
+    // SQLite may return UTC timestamps without a timezone suffix.
+    const utcIso = iso.replace(/(T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/, "$1Z");
+    const utcPlus8Hours = 8 * 60 * 60 * 1000;
+    const d = new Date(Date.parse(utcIso) + utcPlus8Hours);
     if (isNaN(d)) return "";
     const p = (n) => String(n).padStart(2, "0");
-    return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
   }
 
   function optionOf(topic, key) {
