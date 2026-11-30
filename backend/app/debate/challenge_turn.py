@@ -24,6 +24,7 @@ class ChallengeTurn(TypedDict):
 
 
 _PREFIX = "@challenge-turn:v1\n"
+_REASON_KEYS = ("criterion", "mechanism", "condition", "tradeoff", "objection")
 
 
 def _valid_suggestion(text: str) -> bool:
@@ -33,13 +34,15 @@ def _valid_suggestion(text: str) -> bool:
 
 
 def _reply_branches(value: object) -> list[ReplyBranch] | None:
-    if not isinstance(value, list) or len(value) != 3:
+    if not isinstance(value, list) or len(value) < 3:
         return None
     branches: list[ReplyBranch] = []
-    for item in value:
+    for item in value[:3]:
         if not isinstance(item, dict):
             return None
         claim, reasons = item.get("claim"), item.get("reasons")
+        if isinstance(reasons, dict) and reasons.keys() == set(_REASON_KEYS):
+            reasons = [reasons[key] for key in _REASON_KEYS]
         if not isinstance(claim, str) or not isinstance(reasons, list) or len(reasons) != 5:
             return None
         if not all(isinstance(reason, str) for reason in reasons):

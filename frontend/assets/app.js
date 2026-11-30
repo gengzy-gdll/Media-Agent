@@ -419,9 +419,9 @@
       </div>`).join("");
   }
 
-  function currentReplyOptions(session) {
+  function currentReplyTurn(session) {
     const latest = session.messages?.at(-1);
-    return latest?.role === "agent" && latest.state === session.state ? latest.turn?.options || [] : [];
+    return latest?.role === "agent" && latest.state === session.state ? latest.turn : undefined;
   }
 
   async function pageSession(id, response) {
@@ -445,13 +445,17 @@
           <label class="field"><span>你的理由</span><textarea id="reason-input">${esc(s.initial_reason || "")}</textarea></label>
           <button class="btn btn-primary" id="btn-rejudge">提交初始判断</button>`;
       } else if (["reason_clarification", "counter_argument", "condition_change"].includes(s.state)) {
-        const options = currentReplyOptions(s);
+        const turn = currentReplyTurn(s);
+        const options = turn?.options || [];
+        const branches = turn?.reply_branches || [];
         controls = `
-          ${options.length ? `
+          ${branches.length || options.length ? `
             <div class="session-controls quick-replies" role="group" aria-label="快捷回应">
+              ${branches.map(({ claim }, index) => `<button type="button" class="btn" data-reply-branch="${index}" aria-pressed="false">${esc(claim)}</button>`).join("")}
               ${options.map((option, index) => `<button type="button" class="btn" data-reply-index="${index}">${esc(option)}</button>`).join("")}
               <button type="button" class="btn btn-ghost" id="btn-other-reply" aria-expanded="false" aria-controls="chat-compose">其他</button>
             </div>` : ""}
+          ${branches.length ? `<fieldset id="reply-reasons" class="reply-reasons" hidden><legend>补充理由（可多选）</legend><div id="reply-reason-list"></div></fieldset>` : ""}
           <div id="chat-compose"${options.length ? " hidden" : ""}>
             <label class="field"><span>回应反方</span><textarea id="chat-input" placeholder="输入你的回应"></textarea></label>
             <button type="button" class="btn btn-primary" id="btn-send">发送</button>
@@ -526,10 +530,42 @@
     const sendBtn = document.getElementById("btn-send");
     if (sendBtn) {
       const input = document.getElementById("chat-input");
-      const options = currentReplyOptions(s);
+      const turn = currentReplyTurn(s);
+      const options = turn?.options || [];
+      const branches = turn?.reply_branches || [];
+      const branchButtons = [...document.querySelectorAll("#controls [data-reply-branch]")];
       const replyButtons = [...document.querySelectorAll("#controls [data-reply-index]")];
       const other = document.getElementById("btn-other-reply");
-      const buttons = [sendBtn, ...replyButtons];
+      const buttons = [sendBtn, ...replyButtons, ...branchButtons];
+      const reasons = document.getElementById("reply-reasons");
+      const reasonList = document.getElementById("reply-reason-list");
+      let activeBranch;
+      let generated = "";
+
+      function updateDraft() {
+        const selected = [...reasonList.querySelectorAll("input:checked")];
+        const next = [activeBranch.claim, ...selected.map((box) => activeBranch.reasons[Number(box.value)])].join("\n");
+        const manual = generated && (input.value === generated || input.value.startsWith(`${generated}\n`))
+          ? input.value.slice(generated.length).trim() : input.value.trim();
+        generated = next;
+        input.value = [generated, manual].filter(Boolean).join("\n\n");
+      }
+
+      branchButtons.forEach((button) => {
+        button.onclick = () => {
+          const branch = branches[Number(button.dataset.replyBranch)];
+          if (activeBranch === branch) return;
+          activeBranch = branch;
+          branchButtons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+          reasonList.innerHTML = branch.reasons.map((reason, index) =>
+            `<label><input type="checkbox" value="${index}"> ${esc(reason)}</label>`).join("");
+          reasons.hidden = false;
+          document.getElementById("chat-compose").hidden = false;
+          other.setAttribute("aria-expanded", "true");
+          updateDraft();
+        };
+      });
+      if (reasonList) reasonList.onchange = updateDraft;
       if (other) {
         buttons.push(other);
         other.onclick = () => {
@@ -542,6 +578,8 @@
         if (sendBtn.disabled) return;
         if (!text) { toast("先写下你的回应", "err"); return; }
         buttons.forEach((button) => { button.disabled = true; });
+        if (reasons) reasons.disabled = true;
+        input.readOnly = true;
         try {
           const d = await API.sessionMessage(s.id, text);
           await pageSession(s.id, d);
@@ -549,6 +587,8 @@
           if (notes) notes.innerHTML = (d.notes || []).map((n) => `<div class="notice blue">※ ${esc(n)}</div>`).join("");
         } catch (e) {
           buttons.forEach((button) => { button.disabled = false; });
+          if (reasons) reasons.disabled = false;
+          input.readOnly = false;
           handleErr(e);
         }
       }

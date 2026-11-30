@@ -802,6 +802,9 @@ label.field span { display: block; font-size: 12.5px; color: var(--text-dim); ma
 .session-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
 .quick-replies { align-items: stretch; margin-bottom: 12px; }
 .quick-replies .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.quick-replies .btn[aria-pressed="true"] { background: var(--green-soft, #e3efe1); border-color: var(--green, #438153); }
+.reply-reasons { min-width: 0; margin: 0 0 12px; border: 1px solid #d5e2cb; border-radius: 10px; }
+.reply-reasons label { display: block; margin: 6px 0; overflow-wrap: anywhere; }
 .intensity-pick { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-dim); }
 .intensity-pick .seg { display: flex; border: 1px solid var(--line-strong); border-radius: 999px; overflow: hidden; background: var(--card-solid); }
 .intensity-pick .seg button {

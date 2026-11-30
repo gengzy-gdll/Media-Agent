@@ -75,9 +75,19 @@ def layered_model(client, seeded_topics, monkeypatch):
     return f"/api/sessions/{sid}", headers, turn, calls
 
 
-def test_layered_replies_round_trip(client, layered_model):
+@pytest.mark.parametrize("shape", ["list", "named", "extra_branches"])
+def test_layered_replies_round_trip(client, layered_model, shape):
     path, headers, turn, calls = layered_model
     turn["challenge"] = "怎样衡量这种价值？你会用什么证据判断?"
+    expected_branches = turn["reply_branches"]
+    reason_keys = ("criterion", "mechanism", "condition", "tradeoff", "objection")
+    if shape != "list":
+        turn["reply_branches"] = [
+            {"claim": branch["claim"], "reasons": dict(zip(reason_keys, branch["reasons"]))}
+            for branch in expected_branches
+        ]
+    if shape == "extra_branches":
+        turn["reply_branches"].append({**turn["reply_branches"][0], "claim": "多余主张"})
     body = client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers).json()
     assert body["state"] == "counter_argument"
     sent = "我仍重视能否解释证明。"
@@ -89,7 +99,7 @@ def test_layered_replies_round_trip(client, layered_model):
     for result in (body, updated):
         saved = result["messages"][-1]["turn"]
         assert saved["challenge"] == turn["challenge"]
-        assert saved["reply_branches"] == turn["reply_branches"]
+        assert saved["reply_branches"] == expected_branches
         assert saved["options"] == []
     assert len(calls) == 2
     assert "reply_branches" in calls[-1]["system"]

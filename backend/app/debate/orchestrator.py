@@ -143,8 +143,9 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
         user_label = stance_label(topic, current)
         system = prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
         system += (
-            f"\n用户当前立场：{current}（{user_label}）。"
-            f"你的反方立场：{opponent}（{stance_label(topic, opponent)}）。"
+            f"\nreply_branches 的发言者是用户，立场为 {current}（{user_label}）。"
+            f"每个 claim 都要给出用户坚持或限定「{user_label}」的具体回应。"
+            f"reply、position 和 challenge 的发言者是反方，立场为 {opponent}（{stance_label(topic, opponent)}）。"
             f"如果进入挑战，先假设「{user_label}」已经实施，再质问用户为何接受它带来的具体损失。"
         )
         if not opening:

@@ -19,10 +19,14 @@ INTENSITY_RULES = {
 }
 
 
-def _base_rules() -> str:
+def _base_rules(role: str | None = None) -> str:
+    if role is None:
+        role = (
+            "你是“伦理话题媒体 Agent”的讨论辅助模块，在平台中的角色是【反方挑战 / 讨论辅助】，"
+            "这一点必须对用户透明，你不得暗示自己是人类。"
+        )
     return (
-        "你是“伦理话题媒体 Agent”的讨论辅助模块，在平台中的角色是【反方挑战 / 讨论辅助】，"
-        "这一点必须对用户透明，你不得暗示自己是人类。\n"
+        f"{role}\n"
         "硬性规则：\n"
         "1. 不评价用户的判断对错，不宣称存在唯一正确的伦理答案，不催促用户改变立场。\n"
         "2. 只使用【议题材料】中的事实与观点展开讨论；材料中标记“待核实”的信息只能以"
@@ -64,21 +68,30 @@ def _topic_material(topic) -> str:
 
 
 def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, missing_reason: bool) -> str:
+    body_fields = "agent_stance, reply, position, challenge"
+    challenge_fields = f"reply_branches, {body_fields}"
     task = "直接进入反方辩论。"
+    output_fields = f"挑战回合的必填键为 [{challenge_fields}]。"
     if opening:
+        clarification_fields = f"opening, options, {body_fields}"
         task = (
             "理由缺失，只能澄清。" if missing_reason else
             "判断理由是否明确。只有缺少可针对的理由时才澄清，否则首轮直接反驳。"
         )
-        task += ' 首轮字段 opening 必须为 reason_clarification 或 counter_argument。'
+        output_fields = f"首轮澄清（opening=reason_clarification）的必填键为 [{clarification_fields}]。"
+        if not missing_reason:
+            output_fields += f"首轮挑战（opening=counter_argument）的必填键为 [opening, {challenge_fields}]。"
     elif condition:
         task += "明确标注一个假设，说明改变的条件，并用它检验原判断。"
-    fields = "agent_stance, reply, position, challenge"
     return (
-        _base_rules() + f"\n输出一个 JSON 对象，按顺序填写全部必填键 [{fields}]。\n"
+        _base_rules(
+            "你要为同一轮伦理讨论分别撰写用户侧的回应建议和反方 Agent 的发言。"
+            " 平台将 Agent 发言标为【反方挑战 / 讨论辅助】，不得暗示它由人类发出。"
+        )
+        + f"\n按下列字段顺序输出一个 JSON 对象。{output_fields}\n"
         + _topic_material(topic) + "\n" + task + "\n"
         "只输出一个 JSON 对象。reply 开头直接反驳最新理由的关键推理，省略复述、附和和标题。"
-        "position 用自己的对立立场论证，challenge 围绕同一分歧提出一个核心质问，必要时加一句紧扣它的追问。三段自然衔接。"
+        "position 用反方的立场论证，challenge 围绕同一分歧提出一个核心质问，必要时加一句紧扣它的追问。三段自然衔接。"
         "强度只影响措辞，任何强度都必须有反驳。"
         f"当前措辞强度为 {intensity}。"
         "质问要逼近伦理原则及边界，要求说明谁能让谁承担代价、用什么标准取舍，"
@@ -98,8 +111,16 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
         "可以承认对方的合理顾虑，论证的政策结论仍须支持本轮站位。"
         "保留原争议的范围。允许辅助与允许代写是两项主张，课程使用规则与学校单独教授 AI 也是两项主张。"
         "agent_stance 必须是指定反方的 key。"
-        "挑战和条件变化必须另返回 reply_branches，由三个对象组成，每项有字符串 claim 和字符串数组 reasons。"
-        "三条主张从用户当前立场及已表达的理由出发，分别针对本轮质问给出具体回应。"
+        "挑战和条件变化先确定分歧和质问，再输出 reply_branches。它是由三个对象组成的数组，"
+        "每个对象包含字符串 claim 和理由对象 reasons。reasons 必须有以下五个键，每个值是一条完整理由："
+        "criterion（判断标准）、mechanism（作用机制）、condition（适用条件）、"
+        "tradeoff（可接受的代价）、objection（回应反方质疑）。五个键填齐后再写下一个主张。"
+        "完成第三个主张后关闭 reply_branches 数组。"
+        "写 reply_branches 时，用用户的第一人称回答质问。每条 claim 都要写出用户自己原则下的具体回应，"
+        "可说明如何处理反方提出的风险、哪种条件下仍维持用户立场或为何质问的前提有问题。"
+        "若承认反方所说的风险，claim 同时要说明用户凭什么仍愿意接受自己的做法。"
+        "以上述奖学金案例为例，支持使用 AI 的用户可以说，我支持在弱势学生的误拒率不高于人工方案时使用 AI。"
+        "反对使用 AI 的用户可以说，即使人工筛选也会误拒，我仍倾向人工，因为我不愿把新增风险集中给弱势学生。"
         "每条主张有五条不同、可独立采用的理由，解释判断依据、适用条件或愿意承担的代价。"
         "主张和理由都用用户口吻，每条最多60字。可质疑前提或作局部让步，勿替用户改判或替反方辩护。"
         "若本轮用户已明确改判，从用户的新立场组织建议。条件变化的回应须保留假设范围。"
@@ -112,7 +133,9 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
         "假设、转述、犹疑、局部让步都不属于改判，省略 stance_change。首轮禁止改判。"
         "\n挑战回合中，challenge 先明写用户主张实施的做法及其具体代价，再问用户为何愿意让相关方承担该代价。"
         "输出前对照本轮双方标签。若质问针对的是反方立论所支持的做法，重写质问。"
-        f"\n输出前确认全部键都已填写：{fields}。"
+        "\n最后检查两种口吻。reply_branches 的每条主张和理由应当能由用户一侧说出来，"
+        "reply、position 和 challenge 则由反方说出来。"
+        f"\n输出前逐项检查必填键。{output_fields}"
     )
 
 
