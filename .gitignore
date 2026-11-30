@@ -19,6 +19,7 @@ dist/
 *.db
 data/local/
 coverage/
+/logs/
 .DS_Store
 
 # lsw

@@ -42,3 +42,9 @@ python3 -m uvicorn app.main:app --port 8000
 前端只依赖文档中约定的 API，不直接依赖内部实现。
 
 测试：在仓库根目录运行 `python3 -m pytest`（测试环境强制降级模式，不访问外部模型）。
+
+## 反方回应日志
+
+在本地 `backend/.env` 设置 `LLM_CHALLENGE_REPLY_LOG_DIR=logs` 并重新加载后端。路径相对于仓库根目录，也支持绝对路径。
+
+收到反方模型回应时，解析前写入一份 `challenge-reply-*.json`。其中包含完整正文、阶段、模型和 `finish_reason`，可用来核对选项是否缺失或输出是否截断。日志可能含模型复述的内容，排查后清理日志并关闭配置。

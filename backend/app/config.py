@@ -47,6 +47,8 @@ MODEL_NAME = _get("MODEL_NAME", "glm-4-flash")
 LLM_TIMEOUT_SECONDS = float(_get("LLM_TIMEOUT_SECONDS", "20"))
 LLM_MAX_RETRIES = int(_get("LLM_MAX_RETRIES", "1"))
 LLM_LOG_REJECTED_REPLY = _get("LLM_LOG_REJECTED_REPLY", "1") == "1"
+_reply_log_dir = _get("LLM_CHALLENGE_REPLY_LOG_DIR")
+LLM_CHALLENGE_REPLY_LOG_DIR = PROJECT_ROOT / _reply_log_dir if _reply_log_dir else None
 
 # 未配置密钥或调用失败时，使用议题自带挑战脚本的降级模式
 LLM_ENABLED = bool(MODEL_API_KEY)

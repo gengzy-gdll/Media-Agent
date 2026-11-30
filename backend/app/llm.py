@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from datetime import UTC, datetime
+from uuid import uuid4
 
 import httpx
 
@@ -58,12 +61,36 @@ def _endpoint() -> str:
     return f"{base}/chat/completions"
 
 
+def _save_challenge_reply(stage: str, content: str, finish_reason: str | None) -> None:
+    directory = config.LLM_CHALLENGE_REPLY_LOG_DIR
+    if directory is None:
+        return
+    now = datetime.now(UTC)
+    if config.MODEL_API_KEY:
+        content = content.replace(config.MODEL_API_KEY, "[REDACTED]")
+    entry = {
+        "captured_at": now.isoformat(),
+        "model": config.MODEL_NAME,
+        "stage": stage,
+        "finish_reason": finish_reason,
+        "content": content,
+    }
+    filename = f"challenge-reply-{now:%Y%m%dT%H%M%S}-{uuid4().hex}.json"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / filename).write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        logger.warning("Could not save Challenge Agent reply stage=%s error=%s", stage, type(exc).__name__)
+
+
 def chat(
     system: str,
     user_content: str,
     history: list[dict] | None = None,
     temperature: float = 0.6,
     max_tokens: int = 500,
+    *,
+    debug_stage: str | None = None,
 ) -> str:
     """调用一次模型，返回纯文本回复。失败抛 LLMError。"""
     if not config.LLM_ENABLED:
@@ -102,7 +129,10 @@ def chat(
             if not choices:
                 last_error = "model_empty_response"
                 continue
-            content = (choices[0].get("message") or {}).get("content") or ""
+            choice = choices[0]
+            content = (choice.get("message") or {}).get("content") or ""
+            if debug_stage is not None:
+                _save_challenge_reply(debug_stage, content, choice.get("finish_reason"))
             return content.strip()
         except (httpx.TimeoutException, httpx.HTTPError) as exc:  # 网络/超时：可重试
             last_error = f"model_network_error:{type(exc).__name__}"
