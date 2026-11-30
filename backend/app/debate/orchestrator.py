@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session as DBSession
@@ -19,6 +20,8 @@ from sqlalchemy.orm import Session as DBSession
 from .. import config, guardrails, llm
 from ..models import Message, Topic
 from . import challenge_turn, prompts
+
+logger = logging.getLogger(__name__)
 
 STATES = (
     "initial_judgment",
@@ -117,6 +120,12 @@ def _model_reply(system: str, text: str, history: list[dict]) -> str:
                     history=prompts.history_to_llm(history), max_tokens=config.MAX_AGENT_CHARS_SESSION * 2)
 
 
+def _log_degraded(stage: str, reason: str, raw: str | None = None) -> None:
+    logger.warning("Challenge Agent degraded stage=%s reason=%s", stage, reason)
+    if raw is not None and config.LLM_LOG_REJECTED_REPLY:
+        logger.warning("Challenge Agent rejected reply stage=%s preview=%r", stage, llm.safe_log_value(raw, 500))
+
+
 def _challenge_step(db, topic, session, text, *, opening=False, condition=False) -> AgentStep:
     history = session_history(db, session.id)
     current = session.initial_stance
@@ -125,6 +134,9 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
             current = message["user_stance"]
             break
     opponent = opposite_stance(topic, current)
+    stage = "opening" if opening else "condition_change" if condition else "counter_argument"
+    raw = None
+    reason = "model_disabled"
     if config.LLM_ENABLED:
         user_label = stance_label(topic, current)
         system = prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
@@ -139,9 +151,13 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
                     f" 用户明确改为 {stance} 时，你必须站 {opposite_stance(topic, stance)}，"
                     f"改为质问「{stance_label(topic, stance)}」的代价。"
                 )
+        reason = "invalid_model_response"
         try:
             raw = _model_reply(system, text, history)
-            turn = challenge_turn.parse_turn(raw, config.MAX_AGENT_CHARS_SESSION, require_position=False)
+            turn, parse_error = challenge_turn.parse_turn_with_reason(
+                raw, config.MAX_AGENT_CHARS_SESSION, require_position=False
+            )
+            reason = parse_error or reason
             if turn:
                 phase = turn.pop("opening", None)
                 if opening and phase is None:
@@ -149,11 +165,14 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
                 change = turn.pop("stance_change", None)
                 if change is not None:
                     if opening or not isinstance(change, dict):
+                        reason = "invalid_stance_change"
                         raise ValueError("invalid stance change")
                     stance, quote = change.get("stance"), change.get("quote")
                     if not isinstance(stance, str) or not validate_stance(topic, stance) or stance == current:
+                        reason = "invalid_changed_stance"
                         raise ValueError("invalid stance")
                     if not isinstance(quote, str) or not quote.strip() or quote not in text:
+                        reason = "missing_stance_change_evidence"
                         raise ValueError("missing evidence")
                     current = stance
                 opponent = opposite_stance(topic, current)
@@ -169,16 +188,27 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
                             break
                 valid_body = not (turn["reply"] or turn["position"]) if clarify else bool(turn["reply"] and turn["position"])
                 question = turn["challenge"]
-                single_question = question.count("？") + question.count("?") == 1
+                question_count = question.count("？") + question.count("?")
                 exact_echo = bool(turn["reply"]) and turn["reply"].rstrip("。.!！") == original_reason
-                if valid_phase and valid_body and single_question and not exact_echo and turn.get("agent_stance") == opponent:
+                failures = (
+                    (not valid_phase, "invalid_phase"),
+                    (not valid_body, "invalid_reply_body"),
+                    (question_count != 1, f"question_count={question_count}"),
+                    (exact_echo, "reply_echoes_user"),
+                    (turn.get("agent_stance") != opponent, "stance_mismatch"),
+                )
+                reason = ",".join(label for failed, label in failures if failed)
+                if not reason:
                     turn["user_stance"] = current
                     if opening and not clarify:
                         session.state = "counter_argument"
                         session.rounds_used = 1
                     return AgentStep(challenge_turn.turn_content(turn), False, turn=turn)
-        except (llm.LLMError, ValueError):
+        except llm.LLMError as exc:
+            reason = str(exc)
+        except ValueError:
             pass
+    _log_degraded(stage, reason, raw)
     if opening:
         script = _script_message(topic, "clarification", 0)
         return AgentStep(script or "你的判断主要依据什么？", True)
@@ -228,13 +258,17 @@ def step_after_user_message(
 
     if session.state == "condition_change" or session.rounds_used >= session.max_rounds:
         session.state = "rejudgment"
+        raw = None
+        reason = "model_disabled"
         if config.LLM_ENABLED:
             try:
                 raw = _model_reply(prompts.recap_prompt(topic), user_text, session_history(db, session.id))
                 if guardrails.check_agent_output(raw, config.MAX_AGENT_CHARS_SESSION)[0]:
                     return AgentStep(raw.strip(), False)
-            except llm.LLMError:
-                pass
+                reason = "reply_guardrail_rejected"
+            except llm.LLMError as exc:
+                reason = str(exc)
+        _log_degraded("recap", reason, raw)
         return AgentStep(_script_message(topic, "recap", 0) or END_DISCUSSION_NOTE, True)
 
     session.rounds_used += 1

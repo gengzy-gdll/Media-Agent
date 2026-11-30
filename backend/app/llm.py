@@ -18,7 +18,7 @@ from . import config
 logger = logging.getLogger(__name__)
 
 
-def _log_value(value: object, limit: int) -> str:
+def safe_log_value(value: object, limit: int) -> str:
     if not isinstance(value, (str, int)):
         return "-"
     text = str(value)
@@ -40,10 +40,10 @@ def _log_http_error(response: httpx.Response, attempt: int, attempts: int) -> No
         response.status_code,
         attempt,
         attempts,
-        _log_value(error.get("code"), 64),
-        _log_value(error.get("message"), 300),
-        _log_value(response.headers.get("x-request-id"), 128),
-        _log_value(response.headers.get("retry-after"), 64),
+        safe_log_value(error.get("code"), 64),
+        safe_log_value(error.get("message"), 300),
+        safe_log_value(response.headers.get("x-request-id"), 128),
+        safe_log_value(response.headers.get("retry-after"), 64),
     )
 
 
