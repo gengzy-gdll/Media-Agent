@@ -73,10 +73,9 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
         task += ' 首轮字段 opening 必须为 reason_clarification 或 counter_argument。'
     elif condition:
         task += "明确标注一个假设，说明改变的条件，并用它检验原判断。"
-    fields = "agent_stance, options, reply, position, challenge"
+    fields = "agent_stance, reply, position, challenge, options"
     return (
-        _base_rules() + f"\n输出一个 JSON 对象，按顺序填写全部必填键 [{fields}]。"
-        "options 用第一人称写三条陈述句，覆盖维持原判断、限定成立条件、改变或暂缓判断。\n"
+        _base_rules() + f"\n输出一个 JSON 对象，按顺序填写全部必填键 [{fields}]。\n"
         + _topic_material(topic) + "\n" + task + "\n"
         "只输出一个 JSON 对象。reply 开头直接反驳最新理由的关键推理，省略复述、附和和标题。"
         "position 用自己的对立立场论证，challenge 只给一个紧扣同一分歧的质问。三段自然衔接。"
@@ -94,15 +93,20 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
         "它会多拒掉一批本来有资格的学生。支持方应为减少这些实际损失立论，"
         "质问是：为了避免一个群体风险上升，学校可以容许多少额外的实际误拒？"
         "这些示例展示推理深度，按当前材料与发言选择具体分歧；所有已给定的保障在反例中均继续成立。"
-        "你的任务是为指定的反方站位辩护。先找出采纳用户结论会让谁受损，再用该后果反驳其判断标准。"
-        "质问必须针对用户坚持这一标准的代价。不要把质问写成如何修补你自己的方案。"
-        "agent_stance 必须是指定反方的 key。options 每条不超过60字，不含其他。"
+        "反驳、立论和质问都要从本轮 agent_stance 对应的立场出发。按议题标签理解双方主张。"
+        "support 和 oppose 是立场标识，政策含义以标签为准。"
+        "可以承认对方的合理顾虑，论证的政策结论仍须支持本轮站位。"
+        "保留原争议的范围。允许辅助与允许代写是两项主张，课程使用规则与学校单独教授 AI 也是两项主张。"
+        "agent_stance 必须是指定反方的 key。"
+        "options 用用户口吻写三条陈述句，覆盖维持原判断、限定成立条件、改变或暂缓判断，每条不超过60字，不含其他。"
         "challenge 只能包含一个问号。reply 和 position 写完整论证，不写栏目标题。"
         "澄清时 reply 和 position 为空，challenge 只问一个关键问题，"
         "options 提供不同可能理由。"
         "只有用户最新发言明确改变对原议题的判断时，才返回 stance_change 对象（stance 和 quote），"
         "quote 是最新发言中明确表达改判的第一人称原文，随后站到新立场的对面。"
         "假设、转述、犹疑、局部让步都不属于改判，省略 stance_change。首轮禁止改判。"
+        "\n挑战回合中，challenge 先明写用户主张实施的做法及其具体代价，再问用户为何愿意让相关方承担该代价。"
+        "输出前对照本轮双方标签。若质问针对的是反方立论所支持的做法，重写质问。"
         f"\n输出前确认全部键都已填写：{fields}。"
     )
 

@@ -126,11 +126,19 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
             break
     opponent = opposite_stance(topic, current)
     if config.LLM_ENABLED:
-        system = f"用户当前立场：{current}。你的反方立场：{opponent}（{stance_label(topic, opponent)}）。\n"
+        user_label = stance_label(topic, current)
+        system = prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
+        system += (
+            f"\n用户当前立场：{current}（{user_label}）。"
+            f"你的反方立场：{opponent}（{stance_label(topic, opponent)}）。"
+            f"如果进入挑战，先假设「{user_label}」已经实施，再质问用户为何接受它带来的具体损失。"
+        )
         if not opening:
             for stance in ("support", "oppose"):
-                system += f" 用户明确改为 {stance} 时，你必须站 {opposite_stance(topic, stance)}。"
-        system += "\n" + prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
+                system += (
+                    f" 用户明确改为 {stance} 时，你必须站 {opposite_stance(topic, stance)}，"
+                    f"改为质问「{stance_label(topic, stance)}」的代价。"
+                )
         try:
             raw = _model_reply(system, text, history)
             turn = challenge_turn.parse_turn(raw, config.MAX_AGENT_CHARS_SESSION, require_position=False)
