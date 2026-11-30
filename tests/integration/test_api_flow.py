@@ -77,6 +77,7 @@ def layered_model(client, seeded_topics, monkeypatch):
 
 def test_layered_replies_round_trip(client, layered_model):
     path, headers, turn, calls = layered_model
+    turn["challenge"] = "怎样衡量这种价值？你会用什么证据判断?"
     body = client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers).json()
     assert body["state"] == "counter_argument"
     sent = "我仍重视能否解释证明。"
@@ -87,11 +88,31 @@ def test_layered_replies_round_trip(client, layered_model):
     assert client.get(path, headers=headers).json()["messages"] == updated["messages"]
     for result in (body, updated):
         saved = result["messages"][-1]["turn"]
+        assert saved["challenge"] == turn["challenge"]
         assert saved["reply_branches"] == turn["reply_branches"]
         assert saved["options"] == []
     assert len(calls) == 2
     assert "reply_branches" in calls[-1]["system"]
     assert all(turn["reply_branches"][0]["claim"] not in m["content"] for m in calls[-1]["history"])
+
+
+@pytest.mark.parametrize(("clarify", "question"), [
+    (False, "请说明你的标准。"),
+    (False, "标准是什么？为什么？如何验证？"),
+    (True, "你的理由是什么？依据是什么？"),
+])
+def test_excess_or_missing_questions_degrade(client, layered_model, clarify, question):
+    path, headers, turn, _ = layered_model
+    turn["challenge"] = question
+    if clarify:
+        del turn["reply_branches"]
+        turn.update(opening="reason_clarification", reply="", position="",
+                    options=["重视可验证性", "重视可解释性", "考虑研究应用"])
+    response = client.post(f"{path}/judgment", headers=headers,
+                           json={"stance": "oppose", "reason": "" if clarify else "难以指导研究"})
+    assert response.status_code == 200
+    assert response.json()["state"] == "reason_clarification"
+    assert "turn" not in response.json()["messages"][-1]
 
 
 @pytest.mark.parametrize("invalid", ["missing", "count", "duplicate", "blank", "long", "blocked"])

@@ -192,11 +192,12 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
                 valid_body = not (turn["reply"] or turn["position"]) if clarify else bool(turn["reply"] and turn["position"])
                 question = turn["challenge"]
                 question_count = question.count("？") + question.count("?")
+                question_limit = 1 if clarify else 2
                 exact_echo = bool(turn["reply"]) and turn["reply"].rstrip("。.!！") == original_reason
                 failures = (
                     (not valid_phase, "invalid_phase"),
                     (not valid_body, "invalid_reply_body"),
-                    (question_count != 1, f"question_count={question_count}"),
+                    (not 1 <= question_count <= question_limit, f"question_count={question_count}"),
                     (exact_echo, "reply_echoes_user"),
                     (turn.get("agent_stance") != opponent, "stance_mismatch"),
                 )
