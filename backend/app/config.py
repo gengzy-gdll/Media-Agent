@@ -46,6 +46,7 @@ MODEL_BASE_URL = _get("MODEL_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")
 MODEL_NAME = _get("MODEL_NAME", "glm-4-flash")
 LLM_TIMEOUT_SECONDS = float(_get("LLM_TIMEOUT_SECONDS", "20"))
 LLM_MAX_RETRIES = int(_get("LLM_MAX_RETRIES", "1"))
+LLM_LOG_REJECTED_REPLY = _get("LLM_LOG_REJECTED_REPLY") == "1"
 
 # 未配置密钥或调用失败时，使用议题自带挑战脚本的降级模式
 LLM_ENABLED = bool(MODEL_API_KEY)
