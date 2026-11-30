@@ -143,16 +143,15 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
         user_label = stance_label(topic, current)
         system = prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
         system += (
-            f"\nreply_branches 的发言者是用户，立场为 {current}（{user_label}）。"
-            f"每个 claim 都要给出用户坚持或限定「{user_label}」的具体回应。"
-            f"reply、position 和 challenge 的发言者是反方，立场为 {opponent}（{stance_label(topic, opponent)}）。"
-            f"如果进入挑战，先假设「{user_label}」已经实施，再质问用户为何接受它带来的具体损失。"
+            f"\n用户立场：{current}（{user_label}）。"
+            f"反方立场：{opponent}（{stance_label(topic, opponent)}）。"
+            "反方先针对用户实际主张的做法写 reply、position 和 challenge，再用用户立场写 reply_branches。"
         )
         if not opening:
             for stance in ("support", "oppose"):
                 system += (
                     f" 用户明确改为 {stance} 时，你必须站 {opposite_stance(topic, stance)}，"
-                    f"改为质问「{stance_label(topic, stance)}」的代价。"
+                    "正文和快捷回应都按双方的新站位及实际政策分歧生成。"
                 )
         reason = "invalid_model_response"
         try:

@@ -75,6 +75,21 @@ def layered_model(client, seeded_topics, monkeypatch):
     return f"/api/sessions/{sid}", headers, turn, calls
 
 
+def test_challenge_prompt_orders_argument_before_suggestions(client, layered_model):
+    path, headers, _, calls = layered_model
+    initial = client.post(
+        f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers
+    )
+    followup = client.post(f"{path}/messages", json={"text": "我仍重视可解释性。"}, headers=headers)
+    assert initial.status_code == followup.status_code == 200
+    assert len(calls) == 2
+    fields = "agent_stance, reply, position, challenge, reply_branches"
+    for call, prefix in zip(calls, ("opening, ", "")):
+        assert f"[{prefix}{fields}]" in call["system"]
+        assert "用户立场：oppose（暂不算是）" in call["system"]
+        assert "反方立场：support（是，仍是进步）" in call["system"]
+
+
 @pytest.mark.parametrize("shape", ["list", "named", "extra_branches"])
 def test_layered_replies_round_trip(client, layered_model, shape):
     path, headers, turn, calls = layered_model
