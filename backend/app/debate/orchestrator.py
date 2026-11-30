@@ -115,9 +115,10 @@ def _script_message(topic: Topic, phase: str, index: int) -> str | None:
     return scripts[index % len(scripts)]
 
 
-def _model_reply(system: str, text: str, history: list[dict]) -> str:
+def _model_reply(system: str, text: str, history: list[dict], *,
+                 max_tokens: int = config.MAX_AGENT_CHARS_SESSION * 2) -> str:
     return llm.chat(system=system, user_content=guardrails.wrap_untrusted(text),
-                    history=prompts.history_to_llm(history), max_tokens=config.MAX_AGENT_CHARS_SESSION * 2)
+                    history=prompts.history_to_llm(history), max_tokens=max_tokens)
 
 
 def _log_degraded(stage: str, reason: str, raw: str | None = None) -> None:
@@ -153,7 +154,8 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
                 )
         reason = "invalid_model_response"
         try:
-            raw = _model_reply(system, text, history)
+            max_tokens = config.MAX_AGENT_CHARS_SESSION * 2 if opening and not text.strip() else 3000
+            raw = _model_reply(system, text, history, max_tokens=max_tokens)
             turn, parse_error = challenge_turn.parse_turn_with_reason(
                 raw, config.MAX_AGENT_CHARS_SESSION, require_position=False
             )
@@ -199,6 +201,8 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
                 )
                 reason = ",".join(label for failed, label in failures if failed)
                 if not reason:
+                    if clarify:
+                        turn.pop("reply_branches", None)
                     turn["user_stance"] = current
                     if opening and not clarify:
                         session.state = "counter_argument"

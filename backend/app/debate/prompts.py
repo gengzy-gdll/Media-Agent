@@ -73,7 +73,7 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
         task += ' 首轮字段 opening 必须为 reason_clarification 或 counter_argument。'
     elif condition:
         task += "明确标注一个假设，说明改变的条件，并用它检验原判断。"
-    fields = "agent_stance, reply, position, challenge, options"
+    fields = "agent_stance, reply, position, challenge"
     return (
         _base_rules() + f"\n输出一个 JSON 对象，按顺序填写全部必填键 [{fields}]。\n"
         + _topic_material(topic) + "\n" + task + "\n"
@@ -98,10 +98,15 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
         "可以承认对方的合理顾虑，论证的政策结论仍须支持本轮站位。"
         "保留原争议的范围。允许辅助与允许代写是两项主张，课程使用规则与学校单独教授 AI 也是两项主张。"
         "agent_stance 必须是指定反方的 key。"
-        "options 用用户口吻写三条陈述句，覆盖维持原判断、限定成立条件、改变或暂缓判断，每条不超过60字，不含其他。"
+        "挑战和条件变化必须另返回 reply_branches，由三个对象组成，每项有字符串 claim 和字符串数组 reasons。"
+        "三条主张从用户当前立场及已表达的理由出发，分别针对本轮质问给出具体回应。"
+        "每条主张有五条不同、可独立采用的理由，解释判断依据、适用条件或愿意承担的代价。"
+        "主张和理由都用用户口吻，每条最多60字。可质疑前提或作局部让步，勿替用户改判或替反方辩护。"
+        "若本轮用户已明确改判，从用户的新立场组织建议。条件变化的回应须保留假设范围。"
+        "挑战回合省略 options。所有建议字段都不要写‘其他’。"
         "challenge 只能包含一个问号。reply 和 position 写完整论证，不写栏目标题。"
         "澄清时 reply 和 position 为空，challenge 只问一个关键问题，"
-        "options 提供不同可能理由。"
+        "另返回 options，包含三个不同的可能理由，每条最多60字，并省略 reply_branches。"
         "只有用户最新发言明确改变对原议题的判断时，才返回 stance_change 对象（stance 和 quote），"
         "quote 是最新发言中明确表达改判的第一人称原文，随后站到新立场的对面。"
         "假设、转述、犹疑、局部让步都不属于改判，省略 stance_change。首轮禁止改判。"

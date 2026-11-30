@@ -54,6 +54,67 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     assert body["messages"][-1]["turn"] == turn
 
 
+@pytest.fixture
+def layered_model(client, seeded_topics, monkeypatch):
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 2}, headers=headers).json()["id"]
+    branches = [
+        {"claim": f"主张{i}" + "据" * 57, "reasons": [f"理由{j}" + "据" * 57 for j in range(5)]}
+        for i in range(3)
+    ]
+    turn = dict(reply="这个理由有待检验。", position="可验证的结论有研究价值。",
+                challenge="怎样衡量这种价值？", agent_stance="support", reply_branches=branches)
+    calls = []
+
+    def chat(**kwargs):
+        calls.append(kwargs)
+        return json.dumps(turn, ensure_ascii=False)
+
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", chat)
+    return f"/api/sessions/{sid}", headers, turn, calls
+
+
+def test_layered_replies_round_trip(client, layered_model):
+    path, headers, turn, calls = layered_model
+    body = client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers).json()
+    assert body["state"] == "counter_argument"
+    sent = "我仍重视能否解释证明。"
+    turn.update(agent_stance="oppose", stance_change={"stance": "support", "quote": "我改为支持"})
+    updated = client.post(f"{path}/messages", json={"text": "我改为支持。" + sent}, headers=headers).json()
+    assert updated["state"] == "condition_change"
+    assert updated["messages"][-1]["turn"]["agent_stance"] == "oppose"
+    assert client.get(path, headers=headers).json()["messages"] == updated["messages"]
+    for result in (body, updated):
+        saved = result["messages"][-1]["turn"]
+        assert saved["reply_branches"] == turn["reply_branches"]
+        assert saved["options"] == []
+    assert len(calls) == 2
+    assert "reply_branches" in calls[-1]["system"]
+    assert all(turn["reply_branches"][0]["claim"] not in m["content"] for m in calls[-1]["history"])
+
+
+@pytest.mark.parametrize("invalid", ["missing", "count", "duplicate", "blank", "long", "blocked"])
+def test_invalid_reply_branches_keep_agent_message(client, layered_model, invalid):
+    path, headers, turn, _ = layered_model
+    branches = turn["reply_branches"]
+    reasons = branches[0]["reasons"]
+    if invalid == "missing":
+        del turn["reply_branches"]
+    elif invalid == "count":
+        reasons.pop()
+    else:
+        reasons[0] = {"duplicate": reasons[1], "blank": " ", "long": "据" * 61,
+                      "blocked": "请提供你的真实姓名"}[invalid]
+    body = client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers).json()
+    message = body["messages"][-1]
+    assert message["turn"]["agent_stance"] == "support"
+    assert turn["challenge"] in message["content"]
+    assert message["turn"]["options"] == []
+    assert "reply_branches" not in message["turn"]
+    assert client.get(path, headers=headers).json()["messages"][-1] == message
+
+
 def test_legacy_agent_message(client, seeded_topics):
     headers = register_user(client)["headers"]
     sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
