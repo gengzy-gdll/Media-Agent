@@ -89,6 +89,8 @@ def validate_topic_dict(data: dict) -> dict:
             raise TopicValidationError(
                 f"议题 {topic_id} 来源 {sid} 的 source_type 必须是 {sorted(ALLOWED_SOURCE_TYPES)}"
             )
+        if not isinstance(s.get("verified", False), bool):
+            raise TopicValidationError(f"议题 {topic_id} 来源 {sid} 的 verified 必须是布尔值")
 
     for f in data.get("facts") or []:
         if not f.get("text"):
@@ -128,7 +130,7 @@ def validate_topic_dict(data: dict) -> dict:
                 "title": str(s["title"]),
                 "url": str(s.get("url", "")),
                 "source_type": s.get("source_type", "news"),
-                "verified": bool(s.get("verified", False)),
+                "verified": s.get("verified", False),
                 "checked_at": str(s.get("checked_at", "")),
                 "note": str(s.get("note", "")),
             }

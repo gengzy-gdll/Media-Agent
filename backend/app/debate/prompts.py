@@ -72,6 +72,7 @@ def challenge_material(topic: Topic, sources: list[Source]) -> tuple[str, dict[s
 
 def _topic_material(topic, *, fact_sections: str | None = None, unverified: Sequence[str] = ()) -> str:
     """把已审核议题材料注入系统提示词。"""
+    summary_label = "议题摘要（讨论情境）" if fact_sections is not None else "议题情境"
     if fact_sections is None:
         facts = "\n".join(f"- {f.get('text', '')}" for f in (topic.facts or []))
         fact_sections = f"已知事实：\n{facts or '（无）'}"
@@ -91,7 +92,7 @@ def _topic_material(topic, *, fact_sections: str | None = None, unverified: Sequ
     return (
         f"【议题材料】\n"
         f"议题标题：{topic.title}\n"
-        f"议题情境：{topic.summary}\n"
+        f"{summary_label}：{topic.summary}\n"
         f"{fact_sections}\n"
         f"各方观点：\n{opinions or '（无）'}\n"
         f"待核实信息：\n{hypotheses or '（无）'}\n"
@@ -103,10 +104,10 @@ def _topic_material(topic, *, fact_sections: str | None = None, unverified: Sequ
 def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[ReasoningTask, ...]) -> str:
     task_rules: dict[ReasoningTask, str] = {
         "clarify": "只确认一个尚不明确且会影响质问的政策边界或判断理由。reply、position 为空，challenge 只写问题。"
-                   "可用 options 给三个不同、每条最多 60 字的单层建议。",
+                   '可用 "options":["建议1","建议2","建议3"] 提供三条不同的单层建议，每条最多 60 字。',
         "challenge_reason": "reply 指出一个可检验的前提或推理缺口，position 补充反方的依据或作用机制，"
                             "challenge 只问怎样判断同一分歧。",
-        "change_condition": "用 changed_condition 对象的 before 和 after 写出同一个条件的原值和变动后的值，"
+        "change_condition": '必填 "changed_condition":{"before":"原条件","after":"改动后的同一个条件"}，'
                             "保留其余已说明的条件。reply、position 和 challenge 围绕改变后的假设检验原判断。",
         "seek_evidence": "reply 说明一项具体的资料缺口，position 为空，challenge 只问信息怎样影响判断。省略建议字段。",
         "recap": "中立归纳用户的主要理由、双方已知的分歧及仍待核实的事项。"
@@ -118,15 +119,17 @@ def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[Reas
     if "challenge_reason" in allowed_tasks or "change_condition" in allowed_tasks:
         suggestions = (
             "\n挑战和条件变化先写完 reply、position 和 challenge，再以用户口吻生成 reply_branches，省略 options。"
-            "reply_branches 是三个对象的数组，每个对象包含 claim 和 reasons。"
-            "reasons 对象有五个字符串键 criterion、mechanism、condition、tradeoff、objection。"
+            "挑战与条件变化必须输出三个 reply_branches 元素，每个元素严格采用此 JSON 结构："
+            '{"claim":"我会如何回答质问","reasons":{"criterion":"判断标准","mechanism":"作用机制",'
+            '"condition":"适用条件","tradeoff":"可接受的代价","objection":"回应反方质疑"}}。'
             "每条 claim 要具体回答已写出的质问，每条理由都应能独立支持该主张，并体现相应的判断标准、作用机制、"
             "适用条件、可接受的代价或对质疑的回应。针对质问写建议，保留用户已经说明的条件。"
             "用用户一侧的第一人称，不代替用户改判。主张和理由每条最多 60 字，建议字段不写「其他」。\n"
         )
     return (
-        _base_rules()
-        + f"\n允许任务：{task_options}\n{instructions}\n"
+        "你是伦理议题的反方挑战 Agent。用简体中文填充 JSON 字段，整个响应必须是一个 JSON 对象。\n"
+        '{"task":"任务名","agent_stance":"反方立场 key","evidence_ids":[],"reply":"","position":"","challenge":""}\n'
+        + f"允许任务：{task_options}\n{instructions}\n"
         "只选择一个允许任务，只输出一个完整 JSON 对象。"
         "先输出必填键 [task, agent_stance, evidence_ids, reply, position, challenge]，再输出本任务需要的字段。"
         "只有条件变化任务返回 changed_condition。其他任务省略该字段。"
@@ -134,19 +137,20 @@ def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[Reas
         f"正文和条件标记共不超过 {config.MAX_AGENT_CHARS_SESSION} 字。"
         "evidence_ids 是正文实际使用的最多两个不同事实编号，只能选自本题的已核实事实。无引用时写 []。"
         "演示设定只用于明确标注的推演，待核实材料只用于说明资料缺口。\n"
-        "依据最新发言及此前明确的条件识别用户实际主张。立场标签只分配站位。"
+        "依据最新发言及此前明确的条件识别用户实际主张。质问必须点出该做法或现有保障，立场标签只分配站位。"
+        "反方先说明自己看到的分歧，避免复述用户的话，也不要借用用户口吻陈述反方立论。"
         "区分允许 AI 查错、允许 AI 完成核心推导和学校单独教授 AI 等做法。"
         "边界不清且会改变质问时优先澄清。边界和理由已足够明确时，检查一个真实分歧。"
         "保留用户已给定的保障措施，围绕保障之后仍存在的伦理冲突提问。"
         "可从后果、权利义务、角色互换或行动者举证责任中选一个角度。"
-        "证据不足可以指出缺口，在明确的假设下推演，或在允许复盘时收束。"
+        "如果缺少足以检验主张的事实，优先选择允许的求证任务。必要时在明确的假设下推演，或收束。"
         "继续讨论既有假设时，正文点明沿用的条件，假设内回答只用于该情境。"
         "agent_stance 填指定反方的 key，正文按双方本轮站位及实际分歧展开，复盘保持中立。"
         "只有最新发言明确改变原议题的立场时，才返回 stance_change 对象（stance 和 quote）。"
         "quote 必须逐字引用最新发言中第一人称明确改判的原文，随后按新立场重新分配站位。"
         "假设、转述、犹豫和局部让步都省略 stance_change。首轮省略 stance_change。"
         f"当前措辞强度为 {intensity}，强度只影响质问方式。\n"
-        + suggestions + material
+        + suggestions + _base_rules() + material
     )
 
 

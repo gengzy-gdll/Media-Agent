@@ -91,6 +91,7 @@ def chat(
     max_tokens: int = 500,
     *,
     debug_stage: str | None = None,
+    json_object: bool = False,
 ) -> str:
     """调用一次模型，返回纯文本回复。失败抛 LLMError。"""
     if not config.LLM_ENABLED:
@@ -108,6 +109,8 @@ def chat(
         "max_tokens": max_tokens,
         "stream": False,
     }
+    if json_object:
+        payload["response_format"] = {"type": "json_object"}
     headers = {
         "Authorization": f"Bearer {config.MODEL_API_KEY}",
         "Content-Type": "application/json",

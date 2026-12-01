@@ -32,12 +32,10 @@
 ## 判断会话状态机（后端强制推进，Agent 不决定状态）
 
 ```text
-initial_judgment（第一判断：支持/反对 + 理由）
-  -> reason_clarification（理由不明确时，1 问 1 答）
-  -> counter_argument（反方挑战，1–5 轮，用户可调、只能下调）
-  -> condition_change（可选，计入挑战额度）
-  -> rejudgment（重新判断）
-  -> feedback（反馈）-> done
+initial_judgment（支持或反对，可填理由）
+  -> reason_clarification / counter_argument / condition_change（按本轮任务推进）
+  -> rejudgment（复盘或用户结束讨论后，自行重新判断）
+  -> feedback -> done
 ```
 
 - 立场选项由后端校验：**仅 support / oppose 两项**。
@@ -45,7 +43,10 @@ initial_judgment（第一判断：支持/反对 + 理由）
   （more_certain / no_change / understand_other），缺答 422。
 - 任何阶段用户都可以：退出讨论（跳到重新判断）、暂不判断、降低强度、删除会话。
 
-- 澄清、反方挑战与条件变化的模型消息可包含 `turn`，其中 `reply` 是对用户理由的回应，`position` 是反方论点和依据（澄清时可为空），`challenge` 是质问或理由确认。开场澄清和旧结构化回合使用 `options`。挑战和条件变化随发言一次生成 `reply_branches`，包含三个从本轮用户立场出发的 `claim`，每项有五条 `reasons`。两层回合的 `options` 为空数组。两层选项校验失败时保留有效发言和手写入口。接口同时返回纯文本 `content`。理由明确时可直接进入挑战。用户明确改判后，后端检查所引原文与对立关系，保存本轮站位，返回 `turn.agent_stance` 及 `agent_stance_label`。假设与局部让步不改变原议题立场。两层回应由用户确认后通过现有发言接口提交最终 `text`。旧消息、复盘及降级脚本通过 `content` 返回。
+- 后端按初始理由、上一条 Agent 消息和剩余额度限定本轮任务。开场缺理由时仅允许 `clarify`，已有理由时还可检验理由、改变条件或求证。对话中 `clarify` 和 `seek_evidence` 都进入 `reason_clarification`，不消耗额度，两者都不能接在上一轮澄清或求证之后。旧消息按保存的阶段识别。只有 `challenge_reason` 和 `change_condition` 各消耗一轮挑战。条件变化后可按剩余额度继续。额度为 1–5 轮，用户可下调。额度用完后，下一次发言只允许 `recap`，复盘后进入重新判断。模型失败时继续使用对应阶段的降级回复和轮数规则。
+- 生成请求携带初始理由、近期消息和当前发言。题库事实按原列表位置编号，只有关联本题已核实来源的事实可引用，演示设定和待核实材料单独列出。模型一次生成 `task`、`agent_stance`、`evidence_ids` 和正文 `reply`、`position`、`challenge`。后端核验任务、正文、站位和最多两个事实编号，从本题来源解析标题。条件变化还需提供 `changed_condition.before` 和 `changed_condition.after`。条件与来源随回合存储，并在实时及刷新后的消息正文显示。
+- 澄清可提供三个单层 `options`。挑战和条件变化随正文生成 `reply_branches`，包含三个用户侧主张，每个主张有五条理由。无效的两层建议会被丢弃，用户仍可手写。选好主张和理由后，用户可编辑草稿并确认发送。明确改判仍通过最新发言中的引文与对立映射校验，假设内的回答继续留在该情境。
+- 接口始终返回纯文本 `content`，对话中的结构化消息另外返回 `turn`，有明确站位时也返回 `agent_stance_label`。旧版纯文本和 `@challenge-turn:v1` 结构化消息可继续回看，后者可缺省新字段并保留原有选项。复盘和降级消息以纯文本保存。
 
 ## 辩论匹配
 
@@ -132,6 +133,7 @@ initial_judgment（第一判断：支持/反对 + 理由）
 
 - 未配置模型密钥：Agent 全部使用议题预设脚本（界面明确标注"降级模式"）。
 - 模型超时/网络错误：重试一次后回退脚本，不重复写状态。
+- 议题内反方默认使用服务端 JSON 输出模式，兼容服务不支持时可设置 `LLM_CHALLENGE_JSON_MODE=0`。两种配置均由后端校验回合。
 - 输出违反守卫（绝对化、元提示泄露、索要个人信息、外链）：拦截并替换为固定安全提示。
 - 来源不可核验：议题内显示"待核实"徽章；系统提示词禁止把待核实信息当事实使用。
 - 议题被下线：不接受新会话与辩论；已登录用户保留删除自己记录的入口。

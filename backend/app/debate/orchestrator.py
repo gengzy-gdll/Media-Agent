@@ -119,7 +119,7 @@ def _model_reply(system: str, text: str, history: list[dict], *,
                  debug_stage: str | None = None, keep_initial: bool = False) -> str:
     return llm.chat(system=system, user_content=guardrails.wrap_untrusted(text),
                     history=prompts.history_to_llm(history, keep_initial=keep_initial),
-                    max_tokens=max_tokens, debug_stage=debug_stage)
+                    max_tokens=max_tokens, debug_stage=debug_stage, json_object=config.LLM_CHALLENGE_JSON_MODE)
 
 
 def _log_degraded(stage: str, reason: str, raw: str | None = None) -> None:
@@ -215,15 +215,16 @@ def _challenge_step(db, topic, session, text, *, opening=False) -> AgentStep:
             if turn is None:
                 raise ValueError(parse_error or "invalid_model_response")
 
-            original_reason = text.strip().rstrip("。.!！")
-            if len(original_reason) >= 8:
-                for punctuation in "。.!！":
-                    prefix = original_reason + punctuation
-                    if turn["reply"].startswith(prefix):
-                        turn["reply"] = turn["reply"][len(prefix):].lstrip()
-                        break
-            if turn["reply"] and turn["reply"].rstrip("。.!！") == original_reason:
-                raise ValueError("reply_echoes_user")
+            if turn.get("task") in CHALLENGE_TASKS:
+                original_reason = text.strip().rstrip("。.!！")
+                if len(original_reason) >= 8:
+                    for punctuation in "。.!！":
+                        prefix = original_reason + punctuation
+                        if turn["reply"].startswith(prefix):
+                            turn["reply"] = turn["reply"][len(prefix):].lstrip()
+                            break
+                if turn["reply"] and turn["reply"].rstrip("。.!！") == original_reason:
+                    raise ValueError("reply_echoes_user")
             invalid = challenge_turn.validate_reasoning_turn(
                 turn, allowed_tasks=allowed_tasks, evidence_sources=evidence_sources,
             )
@@ -233,9 +234,14 @@ def _challenge_step(db, topic, session, text, *, opening=False) -> AgentStep:
             turn["user_stance"] = _checked_stance(turn, topic, current, text, opening=opening)
             task = turn["task"]
             if turn["evidence_ids"]:
-                turn["source_titles"] = list(dict.fromkeys(
+                titles = list(dict.fromkeys(
                     title for evidence_id in turn["evidence_ids"] for title in evidence_sources[evidence_id]
                 ))
+                if any(guardrails.CONTROL_CHARS.search(title)
+                       or not guardrails.check_agent_output(title, config.MAX_AGENT_CHARS_SESSION)[0]
+                       for title in titles):
+                    raise ValueError("source_title_guardrail_rejected")
+                turn["source_titles"] = titles
             session.state = TASK_STATES[task]
             if task in CHALLENGE_TASKS:
                 session.rounds_used += 1

@@ -1,6 +1,7 @@
 """Structured replies for the interactive judgment stages."""
 
 import json
+import re
 from typing import Literal, NotRequired, TypedDict
 
 from .. import config, guardrails
@@ -36,12 +37,26 @@ class ChallengeTurn(TypedDict):
 
 _PREFIX = "@challenge-turn:v1\n"
 _REASON_KEYS = ("criterion", "mechanism", "condition", "tradeoff", "objection")
+_SURROGATES = re.compile(r"[\ud800-\udfff]")
+
+
+def _has_invalid_characters(text: str) -> bool:
+    return bool(guardrails.CONTROL_CHARS.search(text) or _SURROGATES.search(text))
 
 
 def _valid_suggestion(text: str) -> bool:
     return (text != "其他" and len(text) <= 60
             and guardrails.check_agent_output(text, 60)[0]
-            and not guardrails.CONTROL_CHARS.search(text))
+            and not _has_invalid_characters(text))
+
+
+def _single_options(value: object) -> list[str] | None:
+    if not isinstance(value, list) or len(value) not in (0, 3) or not all(isinstance(item, str) for item in value):
+        return None
+    options = [item.strip() for item in value]
+    if len(set(options)) != len(options) or not all(map(_valid_suggestion, options)):
+        return None
+    return options
 
 
 def _reply_branches(value: object) -> list[ReplyBranch] | None:
@@ -89,26 +104,21 @@ def parse_turn_with_reason(
     reply, position, challenge = (data.get(key) for key in ("reply", "position", "challenge"))
     task = data.get("task")
     uses_options = task is None or task == "clarify"
-    options = data.get("options", []) if uses_options and "reply_branches" not in data else []
     if not all(isinstance(value, str) for value in (reply, position, challenge)):
         return None, "invalid_reply_fields"
-    if not isinstance(options, list) or len(options) not in (0, 3) or not all(isinstance(option, str) for option in options):
-        return None, "invalid_option_fields"
+    raw_options = data.get("options", []) if uses_options and "reply_branches" not in data else []
+    options = _single_options(raw_options)
+    if options is None and task is None:
+        return None, "invalid_options"
     reply, position, challenge = reply.strip(), position.strip(), challenge.strip()
-    options = [option.strip() for option in options]
     if (not challenge and task != "recap") or (require_position and not (reply and position)):
         return None, "missing_reply_fields"
-    if options and (not all(options) or len(set(options)) != 3 or "其他" in options):
-        return None, "invalid_options"
-    turn = ChallengeTurn(reply=reply, position=position, challenge=challenge, options=options)
+    turn = ChallengeTurn(reply=reply, position=position, challenge=challenge, options=options or [])
     content = turn_content(turn)
     if not guardrails.check_agent_output(content, max_chars)[0]:
         return None, "reply_guardrail_rejected"
-    for option in options:
-        if len(option) > 60 or not guardrails.check_agent_output(option, 60)[0]:
-            return None, "option_guardrail_rejected"
-    if any(guardrails.CONTROL_CHARS.search(value) for value in (content, *options)):
-        return None, "control_characters"
+    if _has_invalid_characters(content):
+        return None, "invalid_characters"
     if task in (None, "challenge_reason", "change_condition"):
         branches = _reply_branches(data.get("reply_branches"))
         if branches is not None:
@@ -144,9 +154,11 @@ def validate_reasoning_turn(
     if task == "change_condition":
         if not condition or not all(condition.values()) or condition["before"] == condition["after"]:
             return "invalid_changed_condition"
+        if any(len(value.splitlines()) != 1 for value in condition.values()):
+            return "multiline_changed_condition"
         content = turn_content(turn)
         if (not guardrails.check_agent_output(content, config.MAX_AGENT_CHARS_SESSION)[0]
-                or guardrails.CONTROL_CHARS.search(content)):
+                or _has_invalid_characters(content)):
             return "condition_guardrail_rejected"
     elif condition is not None:
         return "unexpected_changed_condition"

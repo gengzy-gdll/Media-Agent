@@ -66,7 +66,7 @@ def test_challenge_keeps_initial_reason(client, seeded_topics, monkeypatch):
     assert calls[-1]["user_content"] == orchestrator.guardrails.wrap_untrusted(latest)
 
 
-@pytest.mark.parametrize("invalid", [None, "missing", "duplicate", "blocked"])
+@pytest.mark.parametrize("invalid", [None, "missing", "duplicate", "blocked", "malformed"])
 def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     headers = register_user(client)["headers"]
     sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
@@ -85,6 +85,8 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
         model_turn["options"] = ["相同"] * 3
     elif invalid == "blocked":
         model_turn["options"] = ["可接受", "请提供你的真实姓名", "视情况而定"]
+    elif invalid == "malformed":
+        model_turn["options"] = "视情况而定"
     monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
     monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: json.dumps(model_turn))
     response = client.post(
@@ -93,19 +95,22 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     assert response.status_code == 200
     message = response.json()["messages"][-1]
     assert client.get(path, headers=headers).json()["messages"][-1] == message
-    if invalid:
+    if invalid == "missing":
         assert "turn" not in message
         assert "降级模式" in message["content"]
         return
     turn.update(task="clarify", evidence_ids=[], agent_stance="support")
+    if invalid:
+        turn["options"] = []
     assert message["turn"] == turn
     assert message["content"] == turn["challenge"]
     model_turn.update(task="challenge_reason", reply="结论也能排除研究路线。", position="排除错误路线也有价值。")
-    response = client.post(f"{path}/messages", json={"text": turn["options"][0]}, headers=headers)
+    text = "算有限的进步"
+    response = client.post(f"{path}/messages", json={"text": text}, headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert body["state"] == "counter_argument"
-    assert body["messages"][-2]["content"] == turn["options"][0]
+    assert body["messages"][-2]["content"] == text
     assert body["messages"][-1]["turn"]["task"] == "challenge_reason"
 
 
@@ -323,6 +328,8 @@ def reasoning_model(client, seeded_topics, monkeypatch):
     {"task": "change_condition", "changed_condition": {"before": "全量人工复核"}},
     {"task": "change_condition", "changed_condition": {"before": "全量人工复核", "after": " 全量人工复核 "}},
     {"task": "change_condition", "changed_condition": {"before": "全量人工复核", "after": "https://example.org"}},
+    {"task": "change_condition", "changed_condition": {"before": "全量人工复核", "after": "\ud800"}},
+    {"task": "change_condition", "changed_condition": {"before": "全量人工复核", "after": "按学院\n抽样复核"}},
     {"challenge": "复核应采用什么标准？结果如何申诉？"},
     {"reply": "初筛排序有多大影响？"}, {"evidence_ids": ["F3"], "source_titles": ["模型自填来源"]},
 ])
@@ -361,6 +368,23 @@ def test_challenge_condition_can_precede_final_round(client, reasoning_model):
     assert body["state"] == "counter_argument" and body["rounds_used"] == 2
 
 
+def test_challenge_checks_resolved_source_title(db, reasoning_model):
+    open_session, _, turn, _ = reasoning_model
+    source = db.get(orchestrator.Source, "scholarship-ai::s1")
+    original = source.title
+    source.title = "外部链接 https://example.org"
+    db.commit()
+    try:
+        turn["evidence_ids"] = ["F3"]
+        _, body = open_session()
+        message = body["messages"][-1]
+        assert "turn" not in message
+        assert "https://" not in message["content"]
+    finally:
+        source.title = original
+        db.commit()
+
+
 def test_challenge_limits_consecutive_clarification_and_evidence(client, reasoning_model):
     open_session, headers, turn, calls = reasoning_model
     turn.update(task="seek_evidence", reply="当前没有公开的误拒数据。", position="")
@@ -377,8 +401,9 @@ def test_challenge_limits_consecutive_clarification_and_evidence(client, reasoni
 def test_challenge_recaps_once_at_round_limit(client, reasoning_model):
     open_session, headers, turn, calls = reasoning_model
     path, _ = open_session(max_rounds=1)
-    turn.update(task="recap", reply="分歧在复核标准是否应独立。", position="", challenge="")
-    body = client.post(f"{path}/messages", headers=headers, json={"text": "我会沿用人工评分规则。"}).json()
+    text = "我会沿用人工评分规则。"
+    turn.update(task="recap", reply=text + "分歧在复核标准是否应独立。", position="", challenge="")
+    body = client.post(f"{path}/messages", headers=headers, json={"text": text}).json()
     assert body["state"] == "rejudgment" and body["rounds_used"] == 1
     assert len(calls) == 2
     assert "允许任务：recap\n" in calls[-1]["system"]
@@ -623,6 +648,16 @@ class TestAdminGate:
         }
         r = client.post("/api/admin/topics", json=bad, headers=admin["headers"])
         assert r.status_code == 422  # 两立场制：不允许含糊选项
+
+    def test_source_verification_requires_boolean(self, client, admin):
+        draft = {
+            "id": "source-flag-" + uuid.uuid4().hex[:5],
+            "title": "测试来源校验", "summary": "测试", "context": "测试",
+            "options": [{"key": "support", "label": "支持"}, {"key": "oppose", "label": "反对"}],
+            "sources": [{"id": "s1", "title": "待核实材料", "verified": "false"}],
+        }
+        response = client.post("/api/admin/topics", headers=admin["headers"], json=draft)
+        assert response.status_code == 422
 
     def test_new_topic_notifies_users(self, client, admin, seeded_topics):
         watcher = register_user(client)

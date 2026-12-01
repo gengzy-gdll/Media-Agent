@@ -46,6 +46,7 @@ MODEL_BASE_URL = _get("MODEL_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")
 MODEL_NAME = _get("MODEL_NAME", "glm-4-flash")
 LLM_TIMEOUT_SECONDS = float(_get("LLM_TIMEOUT_SECONDS", "20"))
 LLM_MAX_RETRIES = int(_get("LLM_MAX_RETRIES", "1"))
+LLM_CHALLENGE_JSON_MODE = _get("LLM_CHALLENGE_JSON_MODE", "1") == "1"
 LLM_LOG_REJECTED_REPLY = _get("LLM_LOG_REJECTED_REPLY", "1") == "1"
 _reply_log_dir = _get("LLM_CHALLENGE_REPLY_LOG_DIR")
 LLM_CHALLENGE_REPLY_LOG_DIR = PROJECT_ROOT / _reply_log_dir if _reply_log_dir else None
