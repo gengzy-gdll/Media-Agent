@@ -1,8 +1,7 @@
 """Agent 编排器：状态机由后端规则执行，Agent 不直接决定状态。
 
-状态流转（docs/ARCHITECTURE.md）：
-  initial_judgment -> [reason_clarification] -> counter_argument
-  -> [condition_change] -> rejudgment -> feedback -> done
+初始判断后，澄清、反方挑战和条件变化按已验证的单轮任务推进，
+最终进入重新判断和反馈（见 docs/ARCHITECTURE.md）。
 
 约束由程序强制执行：
 - 反方挑战轮数上限（默认 3，1–5 由用户控制），澄清阶段仅 1 问 1 答；
@@ -129,99 +128,122 @@ def _log_degraded(stage: str, reason: str, raw: str | None = None) -> None:
         logger.warning("Challenge Agent rejected reply stage=%s preview=%r", stage, llm.safe_log_value(raw, 500))
 
 
-def _challenge_step(db, topic, session, text, *, opening=False, condition=False) -> AgentStep:
-    history = session_history(db, session.id)
-    current = session.initial_stance
-    for message in reversed(history):
-        if message.get("user_stance"):
-            current = message["user_stance"]
-            break
-    opponent = opposite_stance(topic, current)
-    stage = "opening" if opening else "condition_change" if condition else "counter_argument"
-    raw = None
-    reason = "model_disabled"
-    if config.LLM_ENABLED:
-        user_label = stance_label(topic, current)
-        sources = db.query(Source).filter_by(topic_id=topic.id).all()
-        material, _ = prompts.challenge_material(topic, sources)
-        system = prompts.challenge_prompt(material, session.intensity, opening, condition, not text.strip())
-        system += (
-            f"\n用户立场：{current}（{user_label}）。"
-            f"反方立场：{opponent}（{stance_label(topic, opponent)}）。"
-            "反方先针对用户实际主张的做法写 reply、position 和 challenge，再用用户立场写 reply_branches。"
-        )
-        if not opening:
-            for stance in ("support", "oppose"):
-                system += (
-                    f" 用户明确改为 {stance} 时，你必须站 {opposite_stance(topic, stance)}，"
-                    "正文和快捷回应都按双方的新站位及实际政策分歧生成。"
-                )
-        reason = "invalid_model_response"
-        try:
-            max_tokens = config.MAX_AGENT_CHARS_SESSION * 2 if opening and not text.strip() else 3000
-            raw = _model_reply(system, text, history, max_tokens=max_tokens, debug_stage=stage, keep_initial=True)
-            turn, parse_error = challenge_turn.parse_turn_with_reason(
-                raw, config.MAX_AGENT_CHARS_SESSION, require_position=False
-            )
-            reason = parse_error or reason
-            if turn:
-                phase = turn.pop("opening", None)
-                if opening and phase is None:
-                    phase = "counter_argument" if turn["reply"] and turn["position"] else "reason_clarification"
-                change = turn.pop("stance_change", None)
-                if change is not None:
-                    if opening or not isinstance(change, dict):
-                        reason = "invalid_stance_change"
-                        raise ValueError("invalid stance change")
-                    stance, quote = change.get("stance"), change.get("quote")
-                    if not isinstance(stance, str) or not validate_stance(topic, stance) or stance == current:
-                        reason = "invalid_changed_stance"
-                        raise ValueError("invalid stance")
-                    if not isinstance(quote, str) or not quote.strip() or quote not in text:
-                        reason = "missing_stance_change_evidence"
-                        raise ValueError("missing evidence")
-                    current = stance
-                opponent = opposite_stance(topic, current)
-                clarify = opening and phase == "reason_clarification"
-                valid_phase = (phase is None if not opening else
-                               clarify or (phase == "counter_argument" and bool(text.strip())))
-                original_reason = text.strip().rstrip("。.!！")
-                if len(original_reason) >= 8:
-                    for punctuation in "。.!！":
-                        prefix = original_reason + punctuation
-                        if turn["reply"].startswith(prefix):
-                            turn["reply"] = turn["reply"][len(prefix):].lstrip()
-                            break
-                valid_body = not (turn["reply"] or turn["position"]) if clarify else bool(turn["reply"] and turn["position"])
-                question = turn["challenge"]
-                question_count = question.count("？") + question.count("?")
-                question_limit = 1 if clarify else 2
-                exact_echo = bool(turn["reply"]) and turn["reply"].rstrip("。.!！") == original_reason
-                failures = (
-                    (not valid_phase, "invalid_phase"),
-                    (not valid_body, "invalid_reply_body"),
-                    (not 1 <= question_count <= question_limit, f"question_count={question_count}"),
-                    (exact_echo, "reply_echoes_user"),
-                    (turn.get("agent_stance") != opponent, "stance_mismatch"),
-                )
-                reason = ",".join(label for failed, label in failures if failed)
-                if not reason:
-                    if clarify:
-                        turn.pop("reply_branches", None)
-                    turn["user_stance"] = current
-                    if opening and not clarify:
-                        session.state = "counter_argument"
-                        session.rounds_used = 1
-                    return AgentStep(challenge_turn.turn_content(turn), False, turn=turn)
-        except llm.LLMError as exc:
-            reason = str(exc)
-        except ValueError:
-            pass
-    _log_degraded(stage, reason, raw)
+TASK_STATES: dict[challenge_turn.ReasoningTask, str] = {
+    "clarify": "reason_clarification",
+    "challenge_reason": "counter_argument",
+    "change_condition": "condition_change",
+    "seek_evidence": "reason_clarification",
+    "recap": "rejudgment",
+}
+CHALLENGE_TASKS: tuple[challenge_turn.ReasoningTask, ...] = ("challenge_reason", "change_condition")
+OPENING_TASKS: tuple[challenge_turn.ReasoningTask, ...] = ("clarify", *CHALLENGE_TASKS, "seek_evidence")
+
+
+def _allowed_tasks(session, history, *, opening: bool, text: str) -> tuple[challenge_turn.ReasoningTask, ...]:
+    if opening:
+        return OPENING_TASKS if text.strip() else ("clarify",)
+    if session.rounds_used >= session.max_rounds:
+        return ("recap",)
+    latest_agent = next((message for message in reversed(history) if message["role"] == "agent"), None)
+    if latest_agent:
+        last_task = latest_agent["task"]
+        if last_task in ("clarify", "seek_evidence") or (
+            last_task is None and latest_agent["state"] == "reason_clarification"
+        ):
+            return (*CHALLENGE_TASKS, "recap")
+    return (*OPENING_TASKS, "recap")
+
+
+def _challenge_fallback(topic, session, *, opening: bool, stage: str) -> AgentStep:
     if opening:
         script = _script_message(topic, "clarification", 0)
         return AgentStep(script or "你的判断主要依据什么？", True)
+    if stage == "recap":
+        session.state = "rejudgment"
+        return AgentStep(_script_message(topic, "recap", 0) or END_DISCUSSION_NOTE, True)
+    session.rounds_used += 1
+    condition = session.rounds_used > 1 and session.rounds_used == session.max_rounds
+    session.state = "condition_change" if condition else "counter_argument"
     return AgentStep("本轮未能生成反方发言。你可以继续说明理由，或结束讨论。", True)
+
+
+def _checked_stance(turn, topic: Topic, current: str, text: str, *, opening: bool) -> str:
+    change = turn.pop("stance_change", None)
+    if change is not None:
+        if opening or not isinstance(change, dict):
+            raise ValueError("invalid_stance_change")
+        stance, quote = change.get("stance"), change.get("quote")
+        if not isinstance(stance, str) or not validate_stance(topic, stance) or stance == current:
+            raise ValueError("invalid_changed_stance")
+        if not isinstance(quote, str) or not quote.strip() or quote not in text:
+            raise ValueError("missing_stance_change_evidence")
+        current = stance
+    if turn.get("agent_stance") != opposite_stance(topic, current):
+        raise ValueError("stance_mismatch")
+    return current
+
+
+def _challenge_step(db, topic, session, text, *, opening=False) -> AgentStep:
+    history = session_history(db, session.id)
+    allowed_tasks = _allowed_tasks(session, history, opening=opening, text=text)
+    stage = "opening" if opening else "recap" if allowed_tasks == ("recap",) else "counter_argument"
+    raw = None
+    reason = "model_disabled"
+    if config.LLM_ENABLED:
+        current = next(
+            (message["user_stance"] for message in reversed(history) if message["user_stance"]),
+            session.initial_stance,
+        )
+        opponent = opposite_stance(topic, current)
+        sources = db.query(Source).filter_by(topic_id=topic.id).all()
+        material, evidence_sources = prompts.challenge_material(topic, sources)
+        system = prompts.challenge_prompt(material, session.intensity, allowed_tasks=allowed_tasks)
+        system += (
+            f"\n用户立场：{current}（{stance_label(topic, current)}）。"
+            f"反方立场：{opponent}（{stance_label(topic, opponent)}）。"
+        )
+        if not opening:
+            for stance in (option["key"] for option in (topic.options or []) if option["key"] != current):
+                system += f" 用户明确改为 {stance} 时，agent_stance 填 {opposite_stance(topic, stance)}。"
+
+        try:
+            max_tokens = 3000 if any(task in allowed_tasks for task in CHALLENGE_TASKS) else config.MAX_AGENT_CHARS_SESSION * 2
+            raw = _model_reply(system, text, history, max_tokens=max_tokens, debug_stage=stage, keep_initial=True)
+            turn, parse_error = challenge_turn.parse_turn_with_reason(
+                raw, config.MAX_AGENT_CHARS_SESSION, require_position=False,
+            )
+            if turn is None:
+                raise ValueError(parse_error or "invalid_model_response")
+
+            original_reason = text.strip().rstrip("。.!！")
+            if len(original_reason) >= 8:
+                for punctuation in "。.!！":
+                    prefix = original_reason + punctuation
+                    if turn["reply"].startswith(prefix):
+                        turn["reply"] = turn["reply"][len(prefix):].lstrip()
+                        break
+            if turn["reply"] and turn["reply"].rstrip("。.!！") == original_reason:
+                raise ValueError("reply_echoes_user")
+            invalid = challenge_turn.validate_reasoning_turn(
+                turn, allowed_tasks=allowed_tasks, evidence_sources=evidence_sources,
+            )
+            if invalid:
+                raise ValueError(invalid)
+
+            turn["user_stance"] = _checked_stance(turn, topic, current, text, opening=opening)
+            task = turn["task"]
+            if turn["evidence_ids"]:
+                turn["source_titles"] = list(dict.fromkeys(
+                    title for evidence_id in turn["evidence_ids"] for title in evidence_sources[evidence_id]
+                ))
+            session.state = TASK_STATES[task]
+            if task in CHALLENGE_TASKS:
+                session.rounds_used += 1
+            return AgentStep(challenge_turn.turn_content(turn), False, turn=None if task == "recap" else turn)
+        except (llm.LLMError, ValueError) as exc:
+            reason = str(exc)
+    _log_degraded(stage, reason, raw)
+    return _challenge_fallback(topic, session, opening=opening, stage=stage)
 
 
 def add_message(db: DBSession, session_id: str, role: str, content: str, state: str) -> Message:
@@ -242,6 +264,7 @@ def session_history(db: DBSession, session_id: str) -> list[dict]:
         turn = message_turn(message)
         content = challenge_turn.turn_content(turn) if turn else message.content
         history.append({"role": message.role, "content": content, "state": message.state,
+                        "task": turn.get("task") if turn else None,
                         "user_stance": turn.get("user_stance") if turn else None})
     return history
 
@@ -265,25 +288,7 @@ def step_after_user_message(
     if session.state not in CHAT_STATES:
         raise ValueError(f"状态 {session.state} 不接受自由发言")
 
-    if session.state == "condition_change" or session.rounds_used >= session.max_rounds:
-        session.state = "rejudgment"
-        raw = None
-        reason = "model_disabled"
-        if config.LLM_ENABLED:
-            try:
-                raw = _model_reply(prompts.recap_prompt(topic), user_text, session_history(db, session.id))
-                if guardrails.check_agent_output(raw, config.MAX_AGENT_CHARS_SESSION)[0]:
-                    return AgentStep(raw.strip(), False)
-                reason = "reply_guardrail_rejected"
-            except llm.LLMError as exc:
-                reason = str(exc)
-        _log_degraded("recap", reason, raw)
-        return AgentStep(_script_message(topic, "recap", 0) or END_DISCUSSION_NOTE, True)
-
-    session.rounds_used += 1
-    condition = session.rounds_used > 1 and session.rounds_used == session.max_rounds
-    session.state = "condition_change" if condition else "counter_argument"
-    return _challenge_step(db, topic, session, user_text, condition=condition)
+    return _challenge_step(db, topic, session, user_text)
 
 
 def clarification_step(db: DBSession, topic: Topic, session, user_reason: str) -> AgentStep:

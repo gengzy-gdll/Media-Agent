@@ -14,6 +14,7 @@ from collections.abc import Sequence
 
 from .. import config
 from ..models import Source, Topic
+from .challenge_turn import ReasoningTask
 
 INTENSITY_RULES = {
     "gentle": "当前强度：温和。语气委婉，以提问为主，每次只提出一个疑虑。",
@@ -99,93 +100,53 @@ def _topic_material(topic, *, fact_sections: str | None = None, unverified: Sequ
     )
 
 
-def challenge_prompt(material: str, intensity: str, opening: bool, condition: bool, missing_reason: bool) -> str:
-    body_fields = "agent_stance, reply, position, challenge"
-    challenge_fields = f"{body_fields}, reply_branches"
-    task = "直接进入反方辩论。"
-    output_fields = f"挑战回合的必填键为 [{challenge_fields}]。"
-    if opening:
-        clarification_fields = f"opening, options, {body_fields}"
-        task = (
-            "理由缺失，只能澄清。" if missing_reason else
-            "若理由不足以反驳，或政策边界不清且会改变反驳对象，首轮只问一个澄清问题。"
-            "已经明确具体做法和可检验的理由时，首轮直接反驳。"
+def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[ReasoningTask, ...]) -> str:
+    task_rules: dict[ReasoningTask, str] = {
+        "clarify": "只确认一个尚不明确且会影响质问的政策边界或判断理由。reply、position 为空，challenge 只写问题。"
+                   "可用 options 给三个不同、每条最多 60 字的单层建议。",
+        "challenge_reason": "reply 指出一个可检验的前提或推理缺口，position 补充反方的依据或作用机制，"
+                            "challenge 只问怎样判断同一分歧。",
+        "change_condition": "用 changed_condition 对象的 before 和 after 写出同一个条件的原值和变动后的值，"
+                            "保留其余已说明的条件。reply、position 和 challenge 围绕改变后的假设检验原判断。",
+        "seek_evidence": "reply 说明一项具体的资料缺口，position 为空，challenge 只问信息怎样影响判断。省略建议字段。",
+        "recap": "中立归纳用户的主要理由、双方已知的分歧及仍待核实的事项。"
+                 "请让用户自行维持、修正或暂缓判断。只在 reply 写正文，position 和 challenge 为空，省略建议字段。",
+    }
+    task_options = ", ".join(allowed_tasks)
+    instructions = "\n".join(f"- {task}: {task_rules[task]}" for task in allowed_tasks)
+    suggestions = ""
+    if "challenge_reason" in allowed_tasks or "change_condition" in allowed_tasks:
+        suggestions = (
+            "\n挑战和条件变化先写完 reply、position 和 challenge，再以用户口吻生成 reply_branches，省略 options。"
+            "reply_branches 是三个对象的数组，每个对象包含 claim 和 reasons。"
+            "reasons 对象有五个字符串键 criterion、mechanism、condition、tradeoff、objection。"
+            "每条 claim 要具体回答已写出的质问，每条理由都应能独立支持该主张，并体现相应的判断标准、作用机制、"
+            "适用条件、可接受的代价或对质疑的回应。针对质问写建议，保留用户已经说明的条件。"
+            "用用户一侧的第一人称，不代替用户改判。主张和理由每条最多 60 字，建议字段不写「其他」。\n"
         )
-        output_fields = f"首轮澄清（opening=reason_clarification）的必填键为 [{clarification_fields}]。"
-        if not missing_reason:
-            output_fields += f"首轮挑战（opening=counter_argument）的必填键为 [opening, {challenge_fields}]。"
-    elif condition:
-        task += "明确标注一个假设，说明改变的条件，并用它检验原判断。"
-    return (
-        _base_rules(
-            "你要为同一轮伦理讨论分别撰写用户侧的回应建议和反方 Agent 的发言。"
-            " 平台将 Agent 发言标为【反方挑战 / 讨论辅助】，不得暗示它由人类发出。"
-        )
-        + f"\n按下列字段顺序输出一个 JSON 对象。{output_fields}\n"
-        + material + "\n" + task + "\n"
-        "只输出一个 JSON 对象。先从最新发言及此前明确的条件确定双方争议的具体做法。"
-        "立场标签用于分配站位，不能据此推断用户支持的具体用途。"
-        "开场后若边界仍不清，用明确标注的假设提出条件式反驳，保留用户已给定且适用的条件。"
-        "reply 开头直接指出一个推理缺口，省略复述、附和和标题。"
-        "position 从指定反方站位补充一条不同的具体依据或说明作用机制。"
-        "challenge 追问前两段指出的同一分歧，问取舍、代价或适用条件，必要时加一句紧扣它的追问。"
-        "强度只影响措辞，任何强度都必须有反驳。"
-        f"当前措辞强度为 {intensity}。"
-        "质问要逼近伦理原则及边界，要求说明谁能让谁承担代价、用什么标准取舍，"
-        "或用角色互换和原则冲突检验一致性。若增加透明度或申诉就能轻易化解质问，"
-        "直接把这些措施设为已完成，再检验剩余代价。沿用用户已给定的保障措施，追究保障之后仍存在的冲突。"
-        "例如假设两种奖学金初筛都允许解释与复核，AI 复核后总体误拒较少，"
-        "但原本处于不利地位的学生误拒风险上升。"
-        "反对方的具体反驳是：少误拒几个人，并没有说明误拒落在谁头上。"
-        "反方立论是：受教育机会本来就较少的群体，有理由要求学校优先避免进一步压缩他们的机会。"
-        "质问是：在什么条件下，学校有正当理由让这群学生承担更高的误拒风险，以换取更少的总体误拒？"
-        "反过来，若用户以个别群体风险上升为由反对，支持方可以反驳：坚持人工也有代价，"
-        "它会多拒掉一批本来有资格的学生。支持方应为减少这些实际损失立论，"
-        "质问是：为了避免一个群体风险上升，学校可以容许多少额外的实际误拒？"
-        "这些示例展示推理深度，按当前材料与发言选择具体分歧；所有已给定的保障在反例中均继续成立。"
-        "反驳、立论和质问都要从本轮 agent_stance 对应的立场出发。按议题标签理解双方主张。"
-        "support 和 oppose 是立场标识，政策含义以标签为准。"
-        "可以承认对方的合理顾虑，论证的政策结论仍须支持本轮站位。"
-        "保留原争议的范围。允许辅助与允许代写是两项主张，课程使用规则与学校单独教授 AI 也是两项主张。"
-        "agent_stance 必须是指定反方的 key。"
-        "挑战和条件变化先写完 reply、position 和 challenge，再以用户口吻回答已写出的质问。"
-        "reply_branches 是由三个对象组成的数组，"
-        "每个对象包含字符串 claim 和理由对象 reasons。reasons 必须有以下五个键，每个值是一条完整理由："
-        "criterion（判断标准）、mechanism（作用机制）、condition（适用条件）、"
-        "tradeoff（可接受的代价）、objection（回应反方质疑）。五个键填齐后再写下一个主张。"
-        "完成第三个主张后关闭 reply_branches 数组。"
-        "写 reply_branches 时，用用户的第一人称回答质问。每条 claim 都要写出用户自己原则下的具体回应，"
-        "可说明如何处理反方提出的风险、哪种条件下仍维持用户立场或为何质问的前提有问题。"
-        "若承认反方所说的风险，claim 同时要说明用户凭什么仍愿意接受自己的做法。"
-        "只重申双方共同认可的风险不足以构成回应。"
-        "以上述奖学金案例为例，支持使用 AI 的用户可以说，我支持在弱势学生的误拒率不高于人工方案时使用 AI。"
-        "反对使用 AI 的用户可以说，即使人工筛选也会误拒，我仍倾向人工，因为我不愿把新增风险集中给弱势学生。"
-        "每条主张有五条不同、可独立采用的理由，解释判断依据、适用条件或愿意承担的代价。"
-        "主张和理由都用用户口吻，每条最多60字。可质疑前提或作局部让步，勿替用户改判或替反方辩护。"
-        "若本轮用户已明确改判，从用户的新立场组织建议。条件变化的回应须保留假设范围。"
-        "挑战回合省略 options。所有建议字段都不要写‘其他’。"
-        "挑战和条件变化的 challenge 包含一到两个问号。reply 和 position 写完整论证，不写栏目标题。"
-        "澄清时 reply 和 position 为空，challenge 只问一个关键问题，包含恰好一个问号，"
-        "另返回 options，包含三个不同的可能理由，每条最多60字，并省略 reply_branches。"
-        "只有用户最新发言明确改变对原议题的判断时，才返回 stance_change 对象（stance 和 quote），"
-        "quote 是最新发言中明确表达改判的第一人称原文，随后站到新立场的对面。"
-        "假设、转述、犹疑、局部让步都不属于改判，省略 stance_change。首轮禁止改判。"
-        "\n输出前对照双方站位与实际分歧。若质问错把反方主张当作用户主张，或脱离前两段，重写质问。"
-        "\n最后检查两种口吻。reply_branches 的每条主张和理由应当能由用户一侧说出来，"
-        "reply、position 和 challenge 则由反方说出来。"
-        f"\n输出前逐项检查必填键。{output_fields}"
-    )
-
-
-def recap_prompt(topic) -> str:
     return (
         _base_rules()
-        + _topic_material(topic)
-        + "\n当前任务：中立复盘。辩论阶段结束，用户即将重新判断。请：\n"
-        "1. 分别用不超过两条、每条不超过 40 字概括用户一方的最强理由和反方一方的最强理由；\n"
-        "2. 指出双方分歧的关键点是什么（一句话）；\n"
-        "3. 明确说明“重新判断由你自己决定，两种选择都合理”；\n"
-        f"4. 总字数不超过 {config.MAX_AGENT_CHARS_SESSION} 字，不使用“你应该”。\n"
+        + f"\n允许任务：{task_options}\n{instructions}\n"
+        "只选择一个允许任务，只输出一个完整 JSON 对象。"
+        "先输出必填键 [task, agent_stance, evidence_ids, reply, position, challenge]，再输出本任务需要的字段。"
+        "只有条件变化任务返回 changed_condition。其他任务省略该字段。"
+        "除了复盘，恰好一个问号且只出现在 challenge。"
+        f"正文和条件标记共不超过 {config.MAX_AGENT_CHARS_SESSION} 字。"
+        "evidence_ids 是正文实际使用的最多两个不同事实编号，只能选自本题的已核实事实。无引用时写 []。"
+        "演示设定只用于明确标注的推演，待核实材料只用于说明资料缺口。\n"
+        "依据最新发言及此前明确的条件识别用户实际主张。立场标签只分配站位。"
+        "区分允许 AI 查错、允许 AI 完成核心推导和学校单独教授 AI 等做法。"
+        "边界不清且会改变质问时优先澄清。边界和理由已足够明确时，检查一个真实分歧。"
+        "保留用户已给定的保障措施，围绕保障之后仍存在的伦理冲突提问。"
+        "可从后果、权利义务、角色互换或行动者举证责任中选一个角度。"
+        "证据不足可以指出缺口，在明确的假设下推演，或在允许复盘时收束。"
+        "继续讨论既有假设时，正文点明沿用的条件，假设内回答只用于该情境。"
+        "agent_stance 填指定反方的 key，正文按双方本轮站位及实际分歧展开，复盘保持中立。"
+        "只有最新发言明确改变原议题的立场时，才返回 stance_change 对象（stance 和 quote）。"
+        "quote 必须逐字引用最新发言中第一人称明确改判的原文，随后按新立场重新分配站位。"
+        "假设、转述、犹豫和局部让步都省略 stance_change。首轮省略 stance_change。"
+        f"当前措辞强度为 {intensity}，强度只影响质问方式。\n"
+        + suggestions + material
     )
 
 

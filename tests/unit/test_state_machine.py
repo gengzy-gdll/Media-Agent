@@ -79,7 +79,7 @@ class TestStateMachine:
         assert step.degraded is True
 
     def test_round_cap_enforced(self, db, topic_with_session):
-        """max_rounds=3：第 3 条挑战发言后必须进入条件变化。"""
+        """模型关闭时保留原挑战阶段，并在耗尽额度后用脚本复盘。"""
         topic, session = topic_with_session
         orchestrator.step_after_user_message(db, topic, session, "答一")
         assert session.state == "counter_argument"
@@ -89,8 +89,10 @@ class TestStateMachine:
         orchestrator.step_after_user_message(db, topic, session, "答三")
         assert session.state == "condition_change"
         assert session.rounds_used == 3
-        orchestrator.step_after_user_message(db, topic, session, "答四")
+        step = orchestrator.step_after_user_message(db, topic, session, "答四")
         assert session.state == "rejudgment"
+        assert session.rounds_used == 3
+        assert step.degraded and step.content == "复盘脚本"
         with pytest.raises(ValueError):
             orchestrator.step_after_user_message(db, topic, session, "答五")
 

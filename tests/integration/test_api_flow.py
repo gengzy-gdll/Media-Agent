@@ -72,13 +72,13 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
     path = f"/api/sessions/{sid}"
     turn = {
-        "reply": "你看重证明能否指导研究。",
-        "position": "可验证的结论也能指导研究。",
+        "reply": "",
+        "position": "",
         "challenge": "如果结论能排除一条研究路线，你会如何判断？",
         "options": ["算有限的进步", "仍须理解证明", "要看研究路线的重要性"],
     }
     model_turn = dict(turn)
-    model_turn.update(opening="counter_argument", agent_stance="support")
+    model_turn.update(task="clarify", evidence_ids=[], agent_stance="support")
     if invalid == "missing":
         del model_turn["challenge"]
     elif invalid == "duplicate":
@@ -97,16 +97,16 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
         assert "turn" not in message
         assert "降级模式" in message["content"]
         return
-    turn["agent_stance"] = "support"
+    turn.update(task="clarify", evidence_ids=[], agent_stance="support")
     assert message["turn"] == turn
-    assert message["content"] == "\n\n".join(turn[key] for key in ("reply", "position", "challenge"))
-    model_turn.pop("opening")
+    assert message["content"] == turn["challenge"]
+    model_turn.update(task="challenge_reason", reply="结论也能排除研究路线。", position="排除错误路线也有价值。")
     response = client.post(f"{path}/messages", json={"text": turn["options"][0]}, headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert body["state"] == "counter_argument"
     assert body["messages"][-2]["content"] == turn["options"][0]
-    assert body["messages"][-1]["turn"] == turn
+    assert body["messages"][-1]["turn"]["task"] == "challenge_reason"
 
 
 @pytest.fixture
@@ -118,7 +118,8 @@ def layered_model(client, seeded_topics, monkeypatch):
         for i in range(3)
     ]
     turn = dict(reply="这个理由有待检验。", position="可验证的结论有研究价值。",
-                challenge="怎样衡量这种价值？", agent_stance="support", reply_branches=branches)
+                challenge="怎样衡量这种价值？", agent_stance="support", reply_branches=branches,
+                task="challenge_reason", evidence_ids=[])
     calls = []
 
     def chat(**kwargs):
@@ -138,9 +139,9 @@ def test_challenge_prompt_orders_argument_before_suggestions(client, layered_mod
     followup = client.post(f"{path}/messages", json={"text": "我仍重视可解释性。"}, headers=headers)
     assert initial.status_code == followup.status_code == 200
     assert len(calls) == 2
-    fields = "agent_stance, reply, position, challenge, reply_branches"
-    for call, prefix in zip(calls, ("opening, ", "")):
-        assert f"[{prefix}{fields}]" in call["system"]
+    for call in calls:
+        assert "[task, agent_stance, evidence_ids, reply, position, challenge]" in call["system"]
+        assert "先写完 reply、position 和 challenge" in call["system"]
         assert "用户立场：oppose（暂不算是）" in call["system"]
         assert "反方立场：support（是，仍是进步）" in call["system"]
 
@@ -148,7 +149,6 @@ def test_challenge_prompt_orders_argument_before_suggestions(client, layered_mod
 @pytest.mark.parametrize("shape", ["list", "named", "extra_branches"])
 def test_layered_replies_round_trip(client, layered_model, shape):
     path, headers, turn, calls = layered_model
-    turn["challenge"] = "怎样衡量这种价值？你会用什么证据判断?"
     expected_branches = turn["reply_branches"]
     reason_keys = ("criterion", "mechanism", "condition", "tradeoff", "objection")
     if shape != "list":
@@ -163,7 +163,7 @@ def test_layered_replies_round_trip(client, layered_model, shape):
     sent = "我仍重视能否解释证明。"
     turn.update(agent_stance="oppose", stance_change={"stance": "support", "quote": "我改为支持"})
     updated = client.post(f"{path}/messages", json={"text": "我改为支持。" + sent}, headers=headers).json()
-    assert updated["state"] == "condition_change"
+    assert updated["state"] == "counter_argument"
     assert updated["messages"][-1]["turn"]["agent_stance"] == "oppose"
     assert client.get(path, headers=headers).json()["messages"] == updated["messages"]
     for result in (body, updated):
@@ -178,7 +178,7 @@ def test_layered_replies_round_trip(client, layered_model, shape):
 
 @pytest.mark.parametrize(("clarify", "question"), [
     (False, "请说明你的标准。"),
-    (False, "标准是什么？为什么？如何验证？"),
+    (False, "标准是什么？为什么？"),
     (True, "你的理由是什么？依据是什么？"),
 ])
 def test_excess_or_missing_questions_degrade(client, layered_model, clarify, question):
@@ -186,7 +186,7 @@ def test_excess_or_missing_questions_degrade(client, layered_model, clarify, que
     turn["challenge"] = question
     if clarify:
         del turn["reply_branches"]
-        turn.update(opening="reason_clarification", reply="", position="",
+        turn.update(task="clarify", reply="", position="",
                     options=["重视可验证性", "重视可解释性", "考虑研究应用"])
     response = client.post(f"{path}/judgment", headers=headers,
                            json={"stance": "oppose", "reason": "" if clarify else "难以指导研究"})
@@ -216,7 +216,7 @@ def test_invalid_reply_branches_keep_agent_message(client, layered_model, invali
     assert client.get(path, headers=headers).json()["messages"][-1] == message
 
 
-def test_legacy_agent_message(client, seeded_topics):
+def test_legacy_agent_message(client, seeded_topics, db):
     headers = register_user(client)["headers"]
     sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
     path = f"/api/sessions/{sid}"
@@ -224,6 +224,13 @@ def test_legacy_agent_message(client, seeded_topics):
     message = client.get(path, headers=headers).json()["messages"][-1]
     assert "turn" not in message
     assert "进步" in message["content"]
+    turn = dict(reply="可验证的结论也有价值。", position="它能排除错误路径。",
+                challenge="怎样衡量这种价值？", options=["有价值", "价值有限", "取决于用途"])
+    orchestrator.add_message(db, sid, "agent", "@challenge-turn:v1\n" + json.dumps(turn), "counter_argument")
+    db.commit()
+    message = client.get(path, headers=headers).json()["messages"][-1]
+    assert message["turn"] == turn
+    assert message["content"].endswith(turn["challenge"])
 
 
 @pytest.mark.parametrize(("initial", "opposite"), [("support", "oppose"), ("oppose", "support")])
@@ -233,9 +240,9 @@ def test_debate_opens_and_switches_only_on_explicit_change(client, seeded_topics
     path = f"/api/sessions/{sid}"
     changed = "我改为反对" if opposite == "oppose" else "我改为支持"
     turn = {"reply": "这条理由不足以支持结论。", "position": "成果应按其作用评价。",
-            "challenge": "愿意接受多大的代价？", "options": ["可以接受", "难以接受", "取决于代价"]}
+            "challenge": "愿意接受多大的代价？", "task": "challenge_reason", "evidence_ids": []}
     outputs = iter([
-        dict(turn, opening="counter_argument", agent_stance=opposite),
+        dict(turn, agent_stance=opposite),
         dict(turn, agent_stance=opposite),
         dict(turn, agent_stance=initial, stance_change={"stance": opposite, "quote": changed}),
         dict(turn, agent_stance=initial, stance_change={"stance": opposite, "quote": changed}),
@@ -266,10 +273,12 @@ def test_missing_reason_and_single_challenge_round(client, seeded_topics, monkey
     options = ["重视可验证性", "重视可解释性", "考虑研究应用"]
     outputs = iter([
         json.dumps(dict(reply="", position="", challenge="你依据什么判断？", options=options,
-                        opening="reason_clarification", agent_stance="oppose")),
+                        task="clarify", evidence_ids=[], agent_stance="oppose")),
         json.dumps(dict(reply="可验证性不足以保证研究价值。", position="可理解性影响知识传承。",
-                        challenge="何种情况下只验证结果就够了？", options=options, agent_stance="oppose")),
-        "双方分歧是如何衡量科学进步。",
+                        challenge="何种情况下只验证结果就够了？", task="challenge_reason",
+                        evidence_ids=[], agent_stance="oppose")),
+        json.dumps(dict(reply="双方分歧是如何衡量科学进步。", position="", challenge="",
+                        task="recap", evidence_ids=[], agent_stance="oppose")),
     ])
     monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
     monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: next(outputs))
@@ -279,6 +288,102 @@ def test_missing_reason_and_single_challenge_round(client, seeded_topics, monkey
     for text, state in [(options[0], "counter_argument"), (options[2], "rejudgment")]:
         body = client.post(f"{path}/messages", json={"text": text}, headers=headers).json()
         assert body["state"] == state and body["rounds_used"] == 1
+
+
+@pytest.fixture
+def reasoning_model(client, seeded_topics, monkeypatch):
+    headers = register_user(client)["headers"]
+    turn = dict(reply="人工复核仍可能受初筛排序影响。", position="复核标准应独立于排序。",
+                challenge="复核应采用什么标准？", agent_stance="oppose",
+                task="challenge_reason", evidence_ids=[])
+    calls = []
+
+    def chat(**kwargs):
+        calls.append(kwargs)
+        return json.dumps(turn, ensure_ascii=False)
+
+    def open_session(max_rounds=3):
+        sid = client.post("/api/sessions", json={"topic_id": "scholarship-ai", "max_rounds": max_rounds},
+                          headers=headers).json()["id"]
+        path = f"/api/sessions/{sid}"
+        response = client.post(f"{path}/judgment", headers=headers,
+                               json={"stance": "support", "reason": "我支持 AI 排序后人工复核所有拟拒申请。"})
+        assert response.status_code == 200
+        return path, response.json()
+
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", chat)
+    return open_session, headers, turn, calls
+
+
+@pytest.mark.parametrize("changes", [
+    {"task": None}, {"evidence_ids": None}, {"task": "recap"},
+    {"evidence_ids": ["F1"]}, {"evidence_ids": ["F99"]}, {"evidence_ids": ["F3", "F3"]},
+    {"task": "change_condition", "changed_condition": {"after": "人工抽样复核"}},
+    {"task": "change_condition", "changed_condition": {"before": "全量人工复核"}},
+    {"task": "change_condition", "changed_condition": {"before": "全量人工复核", "after": " 全量人工复核 "}},
+    {"task": "change_condition", "changed_condition": {"before": "全量人工复核", "after": "https://example.org"}},
+    {"challenge": "复核应采用什么标准？结果如何申诉？"},
+    {"reply": "初筛排序有多大影响？"}, {"evidence_ids": ["F3"], "source_titles": ["模型自填来源"]},
+])
+def test_challenge_validates_task_and_evidence(client, reasoning_model, changes):
+    open_session, headers, turn, _ = reasoning_model
+    for key, value in changes.items():
+        if value is None:
+            del turn[key]
+        else:
+            turn[key] = value
+    path, body = open_session()
+    message = body["messages"][-1]
+    assert client.get(path, headers=headers).json()["messages"][-1] == message
+    if "source_titles" not in changes:
+        assert "turn" not in message
+        assert "降级模式" in message["content"]
+        assert body["rounds_used"] == 0
+        return
+    assert message["turn"]["evidence_ids"] == ["F3"]
+    assert "材料依据：《新一代人工智能伦理规范》发布" in message["content"]
+    assert "模型自填来源" not in message["content"]
+
+
+def test_challenge_condition_can_precede_final_round(client, reasoning_model):
+    open_session, headers, turn, _ = reasoning_model
+    turn.update(task="change_condition",
+                changed_condition={"before": "全量人工复核", "after": "人工抽样复核"})
+    path, body = open_session()
+    assert body["state"] == "condition_change" and body["rounds_used"] == 1
+    message = body["messages"][-1]
+    assert "本轮假设：全量人工复核 → 人工抽样复核" in message["content"]
+    assert client.get(path, headers=headers).json()["messages"][-1] == message
+    del turn["changed_condition"]
+    turn["task"] = "challenge_reason"
+    body = client.post(f"{path}/messages", headers=headers, json={"text": "我只在全量复核时支持。"}).json()
+    assert body["state"] == "counter_argument" and body["rounds_used"] == 2
+
+
+def test_challenge_limits_consecutive_clarification_and_evidence(client, reasoning_model):
+    open_session, headers, turn, calls = reasoning_model
+    turn.update(task="seek_evidence", reply="当前没有公开的误拒数据。", position="")
+    path, body = open_session()
+    assert body["state"] == "reason_clarification" and body["rounds_used"] == 0
+    turn.update(task="recap", reply="仍缺人工复核后的误拒数据。", challenge="")
+    body = client.post(f"{path}/messages", headers=headers, json={"text": "我需要对照人工误拒率。"}).json()
+    assert body["state"] == "rejudgment" and body["rounds_used"] == 0
+    assert "允许任务：challenge_reason, change_condition, recap" in calls[-1]["system"]
+    assert body["messages"][-1]["content"] == turn["reply"]
+    assert "turn" not in body["messages"][-1]
+
+
+def test_challenge_recaps_once_at_round_limit(client, reasoning_model):
+    open_session, headers, turn, calls = reasoning_model
+    path, _ = open_session(max_rounds=1)
+    turn.update(task="recap", reply="分歧在复核标准是否应独立。", position="", challenge="")
+    body = client.post(f"{path}/messages", headers=headers, json={"text": "我会沿用人工评分规则。"}).json()
+    assert body["state"] == "rejudgment" and body["rounds_used"] == 1
+    assert len(calls) == 2
+    assert "允许任务：recap\n" in calls[-1]["system"]
+    assert body["messages"][-1]["content"] == turn["reply"]
+    assert "turn" not in body["messages"][-1]
 
 
 class TestTopicVisibility:
