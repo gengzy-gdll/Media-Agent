@@ -11,6 +11,61 @@ from app.debate import orchestrator
 from tests.conftest import register_user
 
 
+def test_challenge_receives_verified_material(client, seeded_topics, db, monkeypatch):
+    topic = db.get(orchestrator.Topic, "scholarship-ai")
+    topic.facts = [*topic.facts, {"text": "试点误拒率未经核实。", "source_ids": ["s2"]}]
+    db.commit()
+    calls = []
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", lambda **kwargs: calls.append(kwargs) or "{}")
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": topic.id}, headers=headers).json()["id"]
+    try:
+        response = client.post(f"/api/sessions/{sid}/judgment", headers=headers,
+                               json={"stance": "support", "reason": "我支持排序后复核所有拟拒申请。"})
+        assert response.status_code == 200
+        system = calls[0]["system"]
+        assert "F3" in system and "《新一代人工智能伦理规范》发布" in system
+        assert "情境设定：\n- 资助中心" in system and "- 试点学院约 800 份申请" in system
+        assert "试点误拒率未经核实。" in system
+        assert all(f"F{i}" not in system for i in (1, 2, 4))
+    finally:
+        topic.facts = topic.facts[:-1]
+        db.commit()
+
+
+def test_challenge_keeps_initial_reason(client, seeded_topics, monkeypatch):
+    headers = register_user(client)["headers"]
+    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 5},
+                      headers=headers).json()["id"]
+    path = f"/api/sessions/{sid}"
+    calls = []
+
+    def chat(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return json.dumps(dict(reply="", position="", challenge="哪些用途对你重要？",
+                                   agent_stance="support", task="clarify", evidence_ids=[]))
+        return json.dumps(dict(reply="可验证的结论也能排除某些研究路线。", position="排除错误路线也有价值。",
+                               challenge="这种价值应怎样衡量？", agent_stance="support",
+                               task="challenge_reason", evidence_ids=[]))
+
+    monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
+    monkeypatch.setattr(orchestrator.llm, "chat", chat)
+    reason = "我看重证明提供可迁移的推导方法。"
+    response = client.post(f"{path}/judgment", headers=headers, json={"stance": "oppose", "reason": reason})
+    assert response.json()["state"] == "reason_clarification"
+    for i in range(5):
+        latest = f"我用第 {i + 1} 种方法检查研究路线。"
+        response = client.post(f"{path}/messages", headers=headers, json={"text": latest})
+        assert response.status_code == 200
+    assert response.json()["rounds_used"] == 5
+    assert len(calls[-1]["history"]) == 8
+    assert calls[-1]["history"][0] == {"role": "user", "content": reason}
+    assert all(message["content"] != latest for message in calls[-1]["history"])
+    assert calls[-1]["user_content"] == orchestrator.guardrails.wrap_untrusted(latest)
+
+
 @pytest.mark.parametrize("invalid", [None, "missing", "duplicate", "blocked"])
 def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     headers = register_user(client)["headers"]

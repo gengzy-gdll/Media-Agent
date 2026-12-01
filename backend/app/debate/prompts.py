@@ -10,7 +10,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from .. import config
+from ..models import Source, Topic
 
 INTENSITY_RULES = {
     "gentle": "当前强度：温和。语气委婉，以提问为主，每次只提出一个疑虑。",
@@ -38,17 +41,46 @@ def _base_rules(role: str | None = None) -> str:
     )
 
 
-def _topic_material(topic) -> str:
+def challenge_material(topic: Topic, sources: list[Source]) -> tuple[str, dict[str, list[str]]]:
+    verified = {
+        source.id.removeprefix(f"{topic.id}::"): source.title
+        for source in sources
+        if source.topic_id == topic.id and source.verified
+    }
+    evidence_sources = {}
+    facts, scenarios, unverified = [], [], []
+    for index, fact in enumerate(topic.facts or [], 1):
+        text = fact.get("text", "")
+        titles = list(dict.fromkeys(
+            verified[source_id] for source_id in (fact.get("source_ids") or [])
+            if source_id in verified
+        ))
+        if text.startswith("情境设定："):
+            scenarios.append(f"- {text.removeprefix('情境设定：').strip()}")
+        elif titles:
+            evidence_id = f"F{index}"
+            evidence_sources[evidence_id] = titles
+            facts.append(f"- {evidence_id} {text}（来源：{'、'.join(titles)}）")
+        else:
+            unverified.append(f"- {text}")
+    verified_text = "\n".join(facts) or "（无）"
+    scenario_text = "\n".join(scenarios) or "（无）"
+    sections = f"已核实事实：\n{verified_text}\n情境设定：\n{scenario_text}"
+    return _topic_material(topic, fact_sections=sections, unverified=unverified), evidence_sources
+
+
+def _topic_material(topic, *, fact_sections: str | None = None, unverified: Sequence[str] = ()) -> str:
     """把已审核议题材料注入系统提示词。"""
-    facts = "\n".join(
-        f"- {f.get('text', '')}" for f in (topic.facts or [])
-    )
+    if fact_sections is None:
+        facts = "\n".join(f"- {f.get('text', '')}" for f in (topic.facts or []))
+        fact_sections = f"已知事实：\n{facts or '（无）'}"
     opinions = "\n".join(
         f"- [{o.get('label', '')}] {o.get('text', '')}" for o in (topic.opinions or [])
     )
-    hypotheses = "\n".join(
-        f"- {h.get('text', '')}（{h.get('note', '待核实')}）" for h in (topic.hypotheses or [])
-    )
+    hypotheses = "\n".join([
+        *unverified,
+        *(f"- {h.get('text', '')}（{h.get('note', '待核实')}）" for h in (topic.hypotheses or [])),
+    ])
     stakeholders = "\n".join(
         f"- {s.get('role', '')}：{s.get('interest', '')}" for s in (topic.stakeholders or [])
     )
@@ -59,7 +91,7 @@ def _topic_material(topic) -> str:
         f"【议题材料】\n"
         f"议题标题：{topic.title}\n"
         f"议题情境：{topic.summary}\n"
-        f"已知事实：\n{facts or '（无）'}\n"
+        f"{fact_sections}\n"
         f"各方观点：\n{opinions or '（无）'}\n"
         f"待核实信息：\n{hypotheses or '（无）'}\n"
         f"利益相关者：\n{stakeholders or '（无）'}\n"
@@ -67,7 +99,7 @@ def _topic_material(topic) -> str:
     )
 
 
-def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, missing_reason: bool) -> str:
+def challenge_prompt(material: str, intensity: str, opening: bool, condition: bool, missing_reason: bool) -> str:
     body_fields = "agent_stance, reply, position, challenge"
     challenge_fields = f"{body_fields}, reply_branches"
     task = "直接进入反方辩论。"
@@ -90,7 +122,7 @@ def challenge_prompt(topic, intensity: str, opening: bool, condition: bool, miss
             " 平台将 Agent 发言标为【反方挑战 / 讨论辅助】，不得暗示它由人类发出。"
         )
         + f"\n按下列字段顺序输出一个 JSON 对象。{output_fields}\n"
-        + _topic_material(topic) + "\n" + task + "\n"
+        + material + "\n" + task + "\n"
         "只输出一个 JSON 对象。先从最新发言及此前明确的条件确定双方争议的具体做法。"
         "立场标签用于分配站位，不能据此推断用户支持的具体用途。"
         "开场后若边界仍不清，用明确标注的假设提出条件式反驳，保留用户已给定且适用的条件。"
@@ -172,9 +204,16 @@ def debate_prompt(topic, stance_label: str, intensity: str, round_no: int, max_r
     )
 
 
-def history_to_llm(messages: list[dict], limit: int = 8) -> list[dict]:
+def history_to_llm(messages: list[dict], limit: int = 8, *, keep_initial: bool = False) -> list[dict]:
     """取最近若干条消息作为对话历史（交替 user/assistant）。"""
+    if limit <= 0:
+        return []
     trimmed = messages[-limit:]
+    if keep_initial and len(messages) > limit:
+        for message in messages[:-limit]:
+            if message["role"] == "user" and message.get("state") == "initial_judgment":
+                trimmed = [message, *trimmed[1:]]
+                break
     out = []
     for m in trimmed:
         role = "assistant" if m["role"] == "agent" else "user"

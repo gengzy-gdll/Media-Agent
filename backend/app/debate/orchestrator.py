@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session as DBSession
 
 from .. import config, guardrails, llm
-from ..models import Message, Topic
+from ..models import Message, Source, Topic
 from . import challenge_turn, prompts
 
 logger = logging.getLogger(__name__)
@@ -117,9 +117,10 @@ def _script_message(topic: Topic, phase: str, index: int) -> str | None:
 
 def _model_reply(system: str, text: str, history: list[dict], *,
                  max_tokens: int = config.MAX_AGENT_CHARS_SESSION * 2,
-                 debug_stage: str | None = None) -> str:
+                 debug_stage: str | None = None, keep_initial: bool = False) -> str:
     return llm.chat(system=system, user_content=guardrails.wrap_untrusted(text),
-                    history=prompts.history_to_llm(history), max_tokens=max_tokens, debug_stage=debug_stage)
+                    history=prompts.history_to_llm(history, keep_initial=keep_initial),
+                    max_tokens=max_tokens, debug_stage=debug_stage)
 
 
 def _log_degraded(stage: str, reason: str, raw: str | None = None) -> None:
@@ -141,7 +142,9 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
     reason = "model_disabled"
     if config.LLM_ENABLED:
         user_label = stance_label(topic, current)
-        system = prompts.challenge_prompt(topic, session.intensity, opening, condition, not text.strip())
+        sources = db.query(Source).filter_by(topic_id=topic.id).all()
+        material, _ = prompts.challenge_material(topic, sources)
+        system = prompts.challenge_prompt(material, session.intensity, opening, condition, not text.strip())
         system += (
             f"\n用户立场：{current}（{user_label}）。"
             f"反方立场：{opponent}（{stance_label(topic, opponent)}）。"
@@ -156,7 +159,7 @@ def _challenge_step(db, topic, session, text, *, opening=False, condition=False)
         reason = "invalid_model_response"
         try:
             max_tokens = config.MAX_AGENT_CHARS_SESSION * 2 if opening and not text.strip() else 3000
-            raw = _model_reply(system, text, history, max_tokens=max_tokens, debug_stage=stage)
+            raw = _model_reply(system, text, history, max_tokens=max_tokens, debug_stage=stage, keep_initial=True)
             turn, parse_error = challenge_turn.parse_turn_with_reason(
                 raw, config.MAX_AGENT_CHARS_SESSION, require_position=False
             )
@@ -238,7 +241,7 @@ def session_history(db: DBSession, session_id: str) -> list[dict]:
     for message in rows:
         turn = message_turn(message)
         content = challenge_turn.turn_content(turn) if turn else message.content
-        history.append({"role": message.role, "content": content,
+        history.append({"role": message.role, "content": content, "state": message.state,
                         "user_stance": turn.get("user_stance") if turn else None})
     return history
 
