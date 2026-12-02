@@ -1062,3 +1062,7 @@ body[data-theme="amber"] .bg-wash,
 body[data-theme="amber-soft"] .bg-wash,
 body[data-theme="amber"] .vine,
 body[data-theme="amber-soft"] .vine { display: none; }
+
+/* 暂不判断与明确立场保持相同的选择反馈，不使用反对色。 */
+.stance-card.selected-defer { border-color: var(--green-deep); outline: 2px solid var(--green-deep); }
+.stance-card:focus-visible { outline: 3px solid var(--green-deep); outline-offset: 3px; }
