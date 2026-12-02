@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session as DBSession
 
 from .models import Debate, DebateMessage, DebateParticipant, Message, SessionRecord, Source, Topic
+from .topic_loader import legacy_projections
 from .debate.challenge_turn import turn_content
 from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, message_turn, stance_label
 
@@ -47,8 +48,17 @@ def topic_payload(topic: Topic, sources: list[Source]) -> dict:
     """议题详情。claims 是唯一的材料视图：每条都带自己的核验状态。
 
     challenge_groups 不对外暴露——提前给出挑战素材会让“挑战”失效。
+
+    facts / opinions / hypotheses 是由 claims 派生的只读兼容视图（字段名沿用旧版），
+    供尚未迁移的阅读页面使用；写入一律以 claims 为准，这三个字段不落库。
+    source.verified 故意不输出：来源级核验已取消，核验状态只在 claim.verification 上，
+    不能把 claim 的核验结果伪装成来源自身的核验。
     """
+    legacy = legacy_projections(topic.claims or [])
     return {
+        "facts": legacy["facts"],
+        "opinions": legacy["opinions"],
+        "hypotheses": legacy["hypotheses"],
         "id": topic.id,
         "title": topic.title,
         "domain": topic.domain,

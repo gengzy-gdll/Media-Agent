@@ -174,7 +174,10 @@ def _distribution_rows(sessions: list[SessionRecord], topic: Topic) -> dict:
         "minority_count": minority_count,
         "certainty": certainty,
     }
-    if any(g["suppressed"] for g in groups.values()):
+    hidden_cells = any(
+        cell.get("suppressed") for group in groups.values() for cell in (group.get("cells") or [])
+    )
+    if hidden_cells:
         raw = {"switched": None, "no_judgment": None, "minority_count": None, "certainty": {}}
     return {
         "n": n,
