@@ -1,129 +1,379 @@
 {
+  "schema_version": "1.0",
   "id": "ai-proof",
   "title": "AI 完成的人类无法理解的数学证明，是否仍是科学进步？",
   "domain": "tech",
   "summary": "AI 系统在 IMO 级别数学题上达到银牌水平，证明以形式化语言写成、机器可验证，但绝大多数人读不懂。“验证为真”与“人类理解”之间出现了裂缝。",
   "context": "2024 年 7 月，DeepMind 报告其系统 AlphaProof 与 AlphaGeometry 在国际数学奥林匹克（IMO）级别的 6 道题中解出 4 道，总分 28/42，达到银牌选手水平。AlphaProof 在形式化语言 Lean 中生成证明：每一步都可被计算机严格校验，但完整证明对绝大多数人（包括多数数学家）而言难以阅读。\n\n一种观点认为：只要验证为真，真理边界就扩大了，“我们知道这个事实，就是人类的进步”。另一种观点认为：科学共同体的进步还依赖可理解、可传承的知识形式，无人能读的证明对人类社会的直接价值有限。\n\n讨论焦点：当“验证”与“理解”分离时，什么才算科学进步？",
-  "facts": [
-    {
-      "text": "2024 年 7 月，DeepMind 报告 AlphaProof 与 AlphaGeometry 在 IMO 级别题目上取得 28/42 分，达到银牌水平。",
-      "source_ids": [
-        "s1"
-      ]
-    },
-    {
-      "text": "AlphaProof 在形式化语言 Lean 中生成证明，证明步骤可被计算机验证。",
-      "source_ids": [
-        "s1"
-      ]
-    }
-  ],
-  "opinions": [
-    {
-      "label": "真理进步观",
-      "text": "验证为真即扩大了真理边界；即使暂时无人理解，知道这个事实本身就是人类的进步。"
-    },
-    {
-      "label": "人类中心观",
-      "text": "无法被理解的证明难以进入教学、直觉与后续研究，其价值要等到被转译或被使用时才实现。"
-    },
-    {
-      "label": "工具论",
-      "text": "价值取决于用途：作为引理库和猜想的过滤器很有价值；作为“理解世界的知识”则还不算。"
-    }
-  ],
-  "hypotheses": [
-    {
-      "text": "数学共同体对“机器可验证但人类难读”证明的实际使用情况（是否被引用、是否被转译）。",
-      "note": "待核实：需要文献计量或社区访谈"
-    },
-    {
-      "text": "把 Lean 形式化证明转写为人类可读证明的成本与可行性。",
-      "note": "待核实：Lean 社区已有部分实践，规模与效果待查"
-    }
-  ],
+  "judgment_prompt": "AI 完成的人类难以理解的数学证明，是否仍应被视为科学进步？请选择最接近你当前判断的一项。",
   "stakeholders": [
     {
-      "role": "数学研究者",
+      "key": "mathematicians",
+      "label": "数学研究者",
       "interest": "哪些成果计入学科贡献、荣誉与资助分配"
     },
     {
-      "role": "学生与教育者",
+      "key": "students_educators",
+      "label": "学生与教育者",
       "interest": "“学会数学”意味着什么：验证能力还是理解能力"
     },
     {
-      "role": "AI 研究者",
+      "key": "ai_researchers",
+      "label": "AI 研究者",
       "interest": "里程碑的定义与资源投入方向"
     },
     {
-      "role": "公众",
+      "key": "public",
+      "label": "公众",
       "interest": "对“机器懂了”的判断影响对 AI 的信任与预期"
     }
   ],
   "options": [
     {
-      "key": "support",
-      "label": "是，仍是进步"
+      "id": "progress",
+      "label": "是，仍是进步",
+      "kind": "stance"
     },
     {
-      "key": "oppose",
-      "label": "暂不算是"
+      "id": "not_yet",
+      "label": "暂不算是",
+      "kind": "stance"
     }
   ],
-  "stance_opposites": {
-    "support": "oppose",
-    "oppose": "support"
-  },
-  "challenge_script": {
-    "clarification": [
-      "（降级模式：以下为预设澄清。）一个通用的澄清点：你所说的“进步”是针对真理边界、还是针对知识共同体可用的理解？这两者在你的理由里是同一件事吗？",
-      "（降级模式）再澄清一点：如果把“无人能理解”替换为“只有极少数维护验证器的人能理解”，你的判断会变吗？"
-    ],
-    "counter": [
-      "验证为真确实扩大了真理边界，但科学共同体的进步通常还包括可理解与可传承。一个无人能读的证明，在多大程度上还能推动共同理解？",
-      "如果这类证明的价值主要在于“结果为真”，那么资源投入是否应优先用于人类可理解、可转译的方向？机会成本怎么算？",
-      "“我们知道这个事实就是人类的进步”——这句话里的“我们”是谁？如果只有少数人接触这个事实，进步属于谁？"
-    ],
-    "condition": [
-      "条件变化：假设五年内出现成熟的“证明转译”工具，能把 Lean 证明自动转成数学家可读的形式——“无人能理解”还成立吗？你的判断会移动吗？",
-      "换个条件：如果验证这个结论需要消耗大量算力、复现成本很高，这会影响你对“进步”的判断吗？"
-    ],
-    "recap": [
-      "两侧最强理由：一方认为验证为真即扩大真理边界；另一方认为科学进步还包含可理解与可传承。分歧关键：“知道”是否必须伴随“理解”。两种立场都合理，由你自己决定。"
-    ],
-    "debate": [
-      "先承认你的部分成立，再追问：你所说的进步，最终由谁来确认和受益？",
-      "你的论点依赖一个背景假设——真理与理解可以分离，或必须绑在一起。如果这个假设不成立呢？",
-      "材料里两条关键信息仍是待核实状态（社区使用情况、转译成本）。在此之前，你的结论是否下得太快？",
-      "把你的主张推到极端：如果学科只认机器验证的结果，数学教育与荣誉体系会受到什么影响？"
-    ]
-  },
+  "claims": [
+    {
+      "id": "fact-deepmind",
+      "kind": "fact",
+      "label": "IMO 银牌结果",
+      "text": "2024 年 7 月，DeepMind 报告 AlphaProof 与 AlphaGeometry 在 IMO 级别题目上取得 28/42 分，达到银牌水平。",
+      "verification": "pending",
+      "is_key": true,
+      "source_refs": [
+        {
+          "source_id": "s1",
+          "locator": "标题、2024-07-25 与正文首段（抓取截断，待人工复核得分细节）"
+        }
+      ],
+      "verification_note": "页面标题、日期与团队已核；正文得分细节在抓取中截断，待人工复核后置 verified。",
+      "check_level": "metadata_checked"
+    },
+    {
+      "id": "fact-lean",
+      "kind": "fact",
+      "label": "Lean 形式化证明",
+      "text": "AlphaProof 在形式化语言 Lean 中生成证明，证明步骤可被计算机验证。",
+      "verification": "pending",
+      "is_key": false,
+      "source_refs": [
+        {
+          "source_id": "s1",
+          "locator": "正文关于 AlphaProof 与 Lean 的段落（抓取截断，待人工复核）"
+        }
+      ],
+      "verification_note": "页面与团队说明已核；Lean 细节在抓取中截断，待人工复核。",
+      "check_level": "metadata_checked"
+    },
+    {
+      "id": "view-truth",
+      "kind": "opinion",
+      "label": "真理进步观",
+      "text": "验证为真即扩大了真理边界；即使暂时无人理解，知道这个事实本身就是人类的进步。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "真理进步观（假设情境中的数学研究者）"
+    },
+    {
+      "id": "view-understanding",
+      "kind": "opinion",
+      "label": "人类理解观",
+      "text": "无法被理解的证明难以进入教学、直觉与后续研究，其价值要等到被转译或被使用时才实现。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "人类理解观（假设情境中的教育者）"
+    },
+    {
+      "id": "view-tool",
+      "kind": "opinion",
+      "label": "工具论",
+      "text": "价值取决于用途：作为引理库和猜想的过滤器很有价值；作为“理解世界的知识”则还不算。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "工具论（假设情境中的 AI 研究者）"
+    },
+    {
+      "id": "open-usage",
+      "kind": "assumption",
+      "label": "实际使用情况缺口",
+      "text": "数学共同体对“机器可验证但人类难读”证明的实际使用情况（是否被引用、是否被转译），尚不清楚。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "需要文献计量或社区访谈；当前无数据。"
+    },
+    {
+      "id": "open-translation",
+      "kind": "assumption",
+      "label": "转译成本缺口",
+      "text": "把 Lean 形式化证明转写为人类可读证明的成本与可行性，尚不清楚。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "Lean 社区已有部分实践，规模与效果待查。"
+    }
+  ],
+  "challenge_groups": [
+    {
+      "group_key": "clarify-shared",
+      "stage": "clarification",
+      "sequence": 10,
+      "bridge": "先确认一下：",
+      "target_option_ids": [],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "能具体说说你判断“进步”的标准吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你所说的“进步”，更偏向真理边界的扩大，还是知识共同体的可理解与可传承？请具体说一条。"
+        }
+      ]
+    },
+    {
+      "group_key": "clarify-defer",
+      "stage": "clarification",
+      "sequence": 20,
+      "bridge": "关于你还需要的信息：",
+      "target_option_ids": [
+        "undecided"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "有没有哪方面信息，你觉得自己还需要再了解？"
+        },
+        {
+          "intensity": 2,
+          "text": "哪一条信息如果得到确认，最可能改变你的暂不判断？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-progress-understanding",
+      "stage": "counter_argument",
+      "sequence": 10,
+      "bridge": "关于“理解”在科学进步中的位置：",
+      "target_option_ids": [
+        "progress"
+      ],
+      "claim_ids": [
+        "view-understanding",
+        "open-usage"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果没有人能读懂或使用这个证明，它的价值体现在哪里？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果这个证明从未被数学家理解、引用或用于后续研究，它仍然算作科学进步吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-progress-community",
+      "stage": "counter_argument",
+      "sequence": 20,
+      "bridge": "关于“我们”是谁：",
+      "target_option_ids": [
+        "progress"
+      ],
+      "claim_ids": [
+        "view-truth",
+        "view-understanding"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果只有极少数人能接触这个证明，“人类的进步”这个说法还成立吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你说“我们知道这个事实就是进步”，但这里的“我们”是谁？如果只有少数维护验证器的人能接触它，进步属于谁？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-notyet-history",
+      "stage": "counter_argument",
+      "sequence": 30,
+      "bridge": "关于人类理解的局限：",
+      "target_option_ids": [
+        "not_yet"
+      ],
+      "claim_ids": [
+        "view-understanding",
+        "open-translation"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果以后出现转译工具，让这个证明变得可读，你会改变判断吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "人类历史上也有当时无人理解、后来才被消化的证明；如果“暂时读不懂”不等于“永远无价值”，你仍然认为它暂不算进步吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-notyet-cost",
+      "stage": "counter_argument",
+      "sequence": 40,
+      "bridge": "关于验证的成本：",
+      "target_option_ids": [
+        "not_yet"
+      ],
+      "claim_ids": [
+        "view-tool",
+        "open-translation"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果验证成本很高、收益有限，你会怎么权衡？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果机器验证消耗大量算力、复现成本很高，而它能排除的错误有限，你仍然认为这种“验证”足以构成进步吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "condition-translation",
+      "stage": "condition_change",
+      "sequence": 10,
+      "bridge": "如果出现成熟的证明转译工具：",
+      "target_option_ids": [],
+      "claim_ids": [
+        "open-translation",
+        "view-understanding"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果以后这个证明变得可读，你会改变判断吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果五年内出现成熟的转译工具，能把 Lean 证明自动转成数学家可读的形式，“无人能理解”还成立吗？你的选择会变吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "condition-cost",
+      "stage": "condition_change",
+      "sequence": 20,
+      "bridge": "如果验证成本很高：",
+      "target_option_ids": [],
+      "claim_ids": [
+        "open-translation",
+        "view-tool"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果验证的代价很大，你会怎么考虑？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果验证这个结论需要消耗大量算力、复现成本很高，这会影响你对“进步”的判断吗？"
+        }
+      ]
+    }
+  ],
+  "consideration_dimensions": [
+    {
+      "key": "truth",
+      "label": "真理与验证",
+      "description": "机器验证为真是否等同于知识进步。"
+    },
+    {
+      "key": "understanding",
+      "label": "理解与传承",
+      "description": "人类能否理解、教学、转译和继续使用这个证明。"
+    },
+    {
+      "key": "community",
+      "label": "科学共同体",
+      "description": "引用、同行评议、荣誉与资助是否认可这类成果。"
+    },
+    {
+      "key": "education",
+      "label": "数学教育",
+      "description": "如果证明不可读，数学训练与直觉培养意味着什么。"
+    },
+    {
+      "key": "resources",
+      "label": "资源与机会成本",
+      "description": "算力、验证成本与研究方向的机会成本。"
+    }
+  ],
+  "feedback_note": "反馈只检查是否讨论真理、理解、科学共同体、教育与资源成本，不评价“是/暂不”的立场对错。",
+  "related_reading": [
+    {
+      "source_id": "s2",
+      "note": "了解 Lean 的形式化验证机制。",
+      "priority": 1
+    },
+    {
+      "source_id": "s1",
+      "note": "回看 DeepMind 原始报告（含得分与 Lean 说明）。",
+      "priority": 2
+    }
+  ],
   "related_topic_ids": [
     "scholarship-ai",
     "course-ai"
   ],
-  "status": "published",
-  "version": 3,
-  "reviewer": "演示数据：按 docs/ETHICS.md 内容可靠性清单自查（非正式人工审核记录）",
-  "review_note": "v2：立场简化为两项（是/暂不）；两条核心事实均指向已核验的官方来源。",
+  "status": "draft",
+  "version": 4,
+  "reviewer": "",
+  "review_note": "v4：按契约 v0 升级为 claims/challenge_groups/judgment_prompt；事实核验为 pending，待人工审核人确认后置 verified 再发布。",
   "sources": [
     {
       "id": "s1",
-      "title": "AI achieves silver-medal standard solving International Mathematical Olympiad problems（DeepMind 官方博客，2024-07）",
+      "title": "AI achieves silver-medal standard solving International Mathematical Olympiad problems（Google DeepMind，2024-07-25）",
       "url": "https://deepmind.google/blog/ai-solves-imo-problems-at-silver-medal-level",
+      "publisher": "Google DeepMind",
       "source_type": "official",
-      "verified": true,
-      "checked_at": "2026-11-21",
-      "note": "公司官方博客，含得分细节与 Lean 说明"
+      "published_at": "2024-07-25",
+      "checked_at": "2026-12-02",
+      "language": "en"
     },
     {
       "id": "s2",
-      "title": "Lean 形式化语言官网（About Lean）",
+      "title": "Lean Programming Language — About Lean",
       "url": "https://lean-lang.org/about/",
+      "publisher": "Lean Programming Language",
       "source_type": "report",
-      "verified": false,
-      "checked_at": "",
-      "note": "待核实：链接与内容需人工确认"
+      "published_at": null,
+      "checked_at": "2026-12-02",
+      "language": "en"
     }
   ]
 }
