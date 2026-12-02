@@ -277,8 +277,18 @@ class TestTopicVisibility:
         topic_id = "fx-binary"
         t = client.get(f"/api/topics/{topic_id}").json()
         assert "epigraph" in t and t["judgment_prompt"]
-        # claim 级核验：没有 facts/opinions/hypotheses，也没有来源级 verified
-        assert not {"facts", "opinions", "hypotheses", "challenge_script"} & t.keys()
+        # facts/opinions/hypotheses 是 claims 派生的只读兼容视图；旧脚本不对外暴露
+        assert not {"challenge_script"} & t.keys()
+        assert [f["text"] for f in t["facts"]] == [
+            c["text"] for c in t["claims"] if c["kind"] == "fact"
+        ]
+        assert [o["text"] for o in t["opinions"]] == [
+            c["text"] for c in t["claims"] if c["kind"] == "opinion"
+        ]
+        assert [h["text"] for h in t["hypotheses"]] == [
+            c["text"] for c in t["claims"] if c["kind"] == "assumption"
+        ]
+        assert t["facts"][0]["source_ids"] == ["s1"]
         # 预写挑战素材不对外暴露
         assert "challenge_groups" not in t
         claims = {c["id"]: c for c in t["claims"]}
@@ -539,6 +549,38 @@ class TestAdminGate:
         assert "人工审核" in claims["f1"]["verification_note"]
         assert claims["f2"]["verification"] == "unverifiable"  # 未点名的不动
         assert claims["o1"]["verification"] == "not_applicable"
+
+    def test_admin_detail_derives_legacy_fields_from_claims(self, client, admin):
+        tid = self._new_topic(client, admin)
+        detail = client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()
+        assert [f["text"] for f in detail["facts"]] == ["事实一", "事实二"]
+        assert detail["facts"][0]["source_ids"] == ["s1"]
+        assert [o["text"] for o in detail["opinions"]] == ["观点"]
+        assert detail["hypotheses"] == []
+
+    def test_admin_legacy_write_is_converted_to_claims(self, client, admin):
+        """旧表单只提交 facts/opinions/hypotheses 时，修改要写回 claims，不能静默丢失。"""
+        tid = self._new_topic(client, admin)
+        client.post(
+            f"/api/admin/topics/{tid}/publish",
+            json={"reviewer": "管理员", "note": "", "verified_claim_ids": ["f1"]},
+            headers=admin["headers"],
+        )
+        detail = client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()
+        facts = [dict(f) for f in detail["facts"]]
+        facts[0]["text"] = "改过的事实"   # 改文本 → 需重新审核
+        e = client.put(
+            f"/api/admin/topics/{tid}",
+            json={"id": tid, "title": detail["title"], "domain": detail["domain"],
+                  "summary": detail["summary"], "context": detail["context"],
+                  "facts": facts, "opinions": detail["opinions"], "hypotheses": detail["hypotheses"]},
+            headers=admin["headers"],
+        )
+        assert e.status_code == 200, e.text
+        saved = {c["text"]: c for c in client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()["claims"]}
+        assert "改过的事实" in saved and saved["改过的事实"]["verification"] == "pending"
+        assert "事实二" in saved and saved["事实二"]["verification"] == "unverifiable"  # 未改的保留原核验
+        assert "观点" in saved and saved["观点"]["kind"] == "opinion"
 
     def test_publish_rejects_non_fact_and_unknown_claim(self, client, admin):
         tid = self._new_topic(client, admin)

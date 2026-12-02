@@ -15,7 +15,12 @@ from ..database import get_db
 from ..models import Opinion, ReviewLog, Source, Topic, User
 from ..serializers import source_payload
 from ..routers.deps import require_admin_user
-from ..topic_loader import TopicValidationError, validate_topic_dict
+from ..topic_loader import (
+    TopicValidationError,
+    legacy_claims_from_fields,
+    legacy_projections,
+    validate_topic_dict,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -132,7 +137,12 @@ def get_topic_detail(
     if t is None:
         raise HTTPException(status_code=404, detail="议题不存在")
     sources = db.query(Source).filter(Source.topic_id == topic_id).order_by(Source.id.asc()).all()
+    legacy = legacy_projections(t.claims or [])
     return {
+        # 只读兼容：旧管理表单读取的三个字段，由 claims 派生，不做独立存储
+        "facts": legacy["facts"],
+        "opinions": legacy["opinions"],
+        "hypotheses": legacy["hypotheses"],
         "id": t.id,
         "title": t.title,
         "domain": t.domain,
@@ -168,6 +178,17 @@ def update_topic(
     topic = db.get(Topic, topic_id)
     if topic is None:
         raise HTTPException(status_code=404, detail="议题不存在")
+    # 旧管理表单仍提交 facts/opinions/hypotheses：当请求没有显式 claims 时，
+    # 以现有 claims 的旧视图为底、覆盖表单提交的三块，再转换为 claims 写回。
+    # 这样旧表单的修改不会静默丢失；显式 claims 优先，旧字段仅作只读兼容。
+    if topic.claims and "claims" not in body and any(
+        key in body for key in ("facts", "opinions", "hypotheses")
+    ):
+        legacy_view = legacy_projections(topic.claims)
+        for key in ("facts", "opinions", "hypotheses"):
+            if key in body:
+                legacy_view[key] = body[key]
+        body["claims"] = legacy_claims_from_fields(legacy_view, existing=topic.claims)
     # 表单未覆盖的板块沿用现有内容，避免误清挑战脚本等后台数据
     # 旧格式议题没有 claims：不补空列表，让加载器继续走旧格式转换
     carried = [

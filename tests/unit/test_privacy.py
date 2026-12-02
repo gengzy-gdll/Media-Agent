@@ -185,6 +185,42 @@ class TestStatistics:
         assert overall["threshold_met"] is True
         assert overall["switched"] is None and overall["minority_count"] is None
 
+    def test_top_level_exact_numbers_suppressed_for_partially_hidden_group(self, client, db, topic_id):
+        """n≥10 但只有部分格子被隐藏时，组 suppressed 仍为 false，顶层精确数也不能泄露。
+
+        复现前端回放场景：n=20，初始/最终均为 support 12 / oppose 1 / undecided 7，
+        其中 oppose 与 undecided 被互补抑制隐藏，switched=10 会直接暴露隐藏格的差值。
+        """
+        viewer = register_user(client)
+        topic_id = clone_topic(db)
+        plan = [
+            ("support", "support", False, 7),
+            ("support", None, True, 5),      # support → 暂不判断
+            ("undecided", "support", True, 5),  # 暂不判断 → support
+            ("undecided", None, False, 2),
+            ("oppose", "oppose", False, 1),
+        ]
+        for initial, final, changed, times in plan:
+            for _ in range(times):
+                make_finished_session(
+                    db, make_user(db), topic_id,
+                    initial=initial, final=final, changed=changed,
+                )
+        db.commit()
+        overall = client.get(
+            f"/api/stats/topics/{topic_id}", headers=viewer["headers"]
+        ).json()["overall"]
+        assert overall["threshold_met"] is True and overall["n"] == 20
+        final_group = overall["groups"]["final"]
+        hidden = [c["id"] for c in final_group["cells"] if c["suppressed"]]
+        # 只藏了部分格子，组本身并不整体抑制——这正是旧实现的漏点
+        assert final_group["suppressed"] is False
+        assert hidden == ["oppose", "undecided"]
+        assert overall["switched"] is None
+        assert overall["no_judgment"] is None
+        assert overall["minority_count"] is None
+        assert overall["certainty"] == {}
+
     def test_group_requires_login(self, client, topic_id):
         r = client.get(f"/api/stats/topics/{topic_id}?group_by=age_group")
         assert r.status_code == 401

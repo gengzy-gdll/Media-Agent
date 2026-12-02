@@ -39,13 +39,13 @@ def topic_stats(
     dist["overall"]["hint"] = (
         None
         if overall["threshold_met"]
-        else f"样本少于 {config.STAT_MIN_SAMPLE} 人，暂不展示百分比，避免反推个体"
+        else f"样本少于 {config.STAT_MIN_SAMPLE} 人，暂不展示人数与百分比，避免反推个体"
     )
     for g in dist.get("groups", []):
         g["hint"] = (
             None
             if g["threshold_met"]
-            else f"该分组样本不足 {config.STAT_MIN_SAMPLE} 人，仅显示计数"
+            else f"该分组样本不足 {config.STAT_MIN_SAMPLE} 人，暂不展示人数与百分比"
         )
     return dist
 

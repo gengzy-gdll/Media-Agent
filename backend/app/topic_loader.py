@@ -378,7 +378,7 @@ def _legacy_groups(data: dict) -> list[dict]:
     return groups
 
 
-def _legacy_projections(claims: list[dict]) -> dict:
+def legacy_projections(claims: list[dict]) -> dict:
     """从 claims 生成旧的 facts/opinions/hypotheses，供未迁移的页面与提示词使用。"""
     facts, opinions, hypotheses = [], [], []
     for c in claims:
@@ -397,6 +397,28 @@ def _legacy_projections(claims: list[dict]) -> dict:
         else:
             hypotheses.append({"text": c["text"], "note": c["basis"], "label": c["label"]})
     return {"facts": facts, "opinions": opinions, "hypotheses": hypotheses}
+
+
+def legacy_claims_from_fields(data: dict, existing: list[dict] | None = None) -> list[dict]:
+    """旧字段（facts/opinions/hypotheses）→ claims，供管理端旧表单写入使用。
+
+    已有 claim 中同 kind、同 text 的条目沿用原 id，这样人工审核过的 verified
+    能由 _keep_reviewed_verification 按“文本未改”保留；其余一律按未审核处理。
+    """
+    claims = _legacy_claims(data)
+    by_key = {(c.get("kind"), c.get("text")): c for c in (existing or [])}
+    for claim in claims:
+        matched = by_key.get((claim["kind"], claim["text"]))
+        if not matched:
+            continue
+        if matched.get("id"):
+            claim["id"] = matched["id"]
+        # 旧表单无法表达核验状态：文本未改的条目沿用已审核结果，避免编辑一处就把
+        # 其他条目的 disputed/unverifiable 全部打回 pending。
+        for field in ("verification", "verification_note", "check_level", "dispute_note"):
+            if matched.get(field) is not None:
+                claim[field] = matched[field]
+    return claims
 
 
 def validate_topic_dict(data: dict, *, allow_verified: bool = False,
@@ -466,7 +488,7 @@ def validate_topic_dict(data: dict, *, allow_verified: bool = False,
     if topic_id in related:
         raise TopicValidationError(f"议题 {topic_id} 不能把自己列为相关议题")
 
-    legacy = _legacy_projections(claims)
+    legacy = legacy_projections(claims)
     return {
         "id": topic_id,
         "schema_version": str(data.get("schema_version", "1.0")),
