@@ -7,7 +7,7 @@ import uuid
 import pytest
 
 from app import aggregates
-from app.models import Consent, Message, SessionRecord, User, utcnow
+from app.models import Consent, Message, SessionRecord, Topic, User, utcnow
 from tests.conftest import register_user
 
 
@@ -50,7 +50,18 @@ def make_finished_session(db, user: User, topic_id: str, initial="support", fina
 
 @pytest.fixture()
 def topic_id(db, seeded_topics):
-    return next(iter(seeded_topics.keys()))
+    return "fx-binary"
+
+
+def clone_topic(db, base: str = "fx-binary") -> str:
+    """统计测试用独立议题，避免全库共享计数互相污染。"""
+    src = db.get(Topic, base)
+    tid = "stats-" + uuid.uuid4().hex[:8]
+    db.add(Topic(id=tid, title=src.title, domain=src.domain, summary=src.summary,
+                 context=src.context, claims=list(src.claims), options=list(src.options),
+                 challenge_groups=list(src.challenge_groups), status="published"))
+    db.commit()
+    return tid
 
 
 class TestRetention:
@@ -113,16 +124,66 @@ class TestStatistics:
             )
         db.commit()
         dist = aggregates.topic_distribution(db, topic_id)
-        assert dist["overall"]["threshold_met"] is False
-        assert dist["overall"]["n"] >= 3
-        assert dist["overall"]["certainty"]["more_certain"] >= 1
+        # stats-v1：不足门槛时只给桶，不给精确人数、切换数、少数人数与笃定度
+        overall = dist["overall"]
+        assert overall["threshold_met"] is False
+        assert overall["n"] is None and overall["n_bucket"] == "<10"
+        for key in ("switched", "no_judgment", "minority_count"):
+            assert overall[key] is None
+        assert overall["certainty"] == {}
 
         api = client.get(
             f"/api/stats/topics/{topic_id}?group_by=age_group", headers=viewer["headers"]
         ).json()
-        assert "groups" in api
+        assert {k: v for k, v in api["overall"].items() if k != "hint"} == overall
+        assert [g["group"] for g in api["groups"]]  # 分组骨架可以有
+        for g in api["groups"]:
+            # 但每组都只给桶，不给人数与百分比（避免按组相减反推）
+            assert g["n"] is None and g["n_bucket"] == "<10" and g["suppressed"] is True
+
+    def test_stats_v1_suppression_with_enough_samples(self, client, db, topic_id):
+        """n≥10：给出格子百分比；极小格被互补抑制，顶层精确数一并隐藏。"""
+        viewer = register_user(client)
+        topic_id = clone_topic(db)
+        for i in range(12):
+            u = make_user(db, age_group="23-30" if i < 8 else "18-22")
+            make_finished_session(
+                db, u, topic_id,
+                initial="support",
+                final="support" if i < 10 else "oppose",
+                changed=i >= 10,
+            )
+        db.commit()
+        api = client.get(
+            f"/api/stats/topics/{topic_id}?group_by=age_group", headers=viewer["headers"]
+        ).json()
+        overall = api["overall"]
+        assert overall["threshold_met"] is True and overall["n"] == 12
+        assert overall["n_bucket"] is None
+        # opposed 只有 2 人（0<2<3）：必须与最小的另一格一起被抑制
+        final_cells = {c["id"]: c for c in overall["groups"]["final"]["cells"]}
+        assert final_cells["oppose"]["suppressed"] is True
+        assert final_cells["oppose"]["percent"] is None
+        assert sum(1 for c in final_cells.values() if c["suppressed"]) >= 2
         group_names = [g["group"] for g in api["groups"]]
-        assert "23-30" in group_names
+        assert group_names == ["18-22", "23-30"]
+
+    def test_top_level_exact_numbers_suppressed_for_small_cells(self, client, db, topic_id):
+        """顶层 switched / minority_count 不能用于反推被隐藏的格子。"""
+        viewer = register_user(client)
+        topic_id = clone_topic(db)
+        for i in range(10):
+            u = make_user(db, age_group="23-30")
+            make_finished_session(
+                db, u, topic_id, initial="support",
+                final="oppose" if i == 0 else "support", changed=i == 0,
+            )
+        db.commit()
+        overall = client.get(
+            f"/api/stats/topics/{topic_id}", headers=viewer["headers"]
+        ).json()["overall"]
+        assert overall["threshold_met"] is True
+        assert overall["switched"] is None and overall["minority_count"] is None
 
     def test_group_requires_login(self, client, topic_id):
         r = client.get(f"/api/stats/topics/{topic_id}?group_by=age_group")

@@ -82,13 +82,17 @@ class Topic(Base):
     summary: Mapped[str] = mapped_column(String(300), default="")
     context: Mapped[str] = mapped_column(Text, default="")
     epigraph: Mapped[str] = mapped_column(String(200), default="")  # 议题引言（艺术感）
-    facts: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source_ids": []}]
-    opinions: Mapped[list] = mapped_column(JSON, default=list)  # [{"label", "text"}]
-    hypotheses: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "note"}]
+    # 核验状态下沉到单条 claim（详见 topic_loader 的伦理硬约束）
+    claims: Mapped[list] = mapped_column(JSON, default=list)
+    # 预写挑战素材，按分组组织：澄清 / 反方 / 条件变化
+    challenge_groups: Mapped[list] = mapped_column(JSON, default=list)
+    judgment_prompt: Mapped[str] = mapped_column(Text, default="")
     stakeholders: Mapped[list] = mapped_column(JSON, default=list)  # [{"role", "interest"}]
-    options: Mapped[list] = mapped_column(JSON, default=list)  # [{"key", "label", "description"}]：支持/反对
+    options: Mapped[list] = mapped_column(JSON, default=list)
     stance_opposites: Mapped[dict] = mapped_column(JSON, default=dict)
-    challenge_script: Mapped[dict] = mapped_column(JSON, default=dict)
+    consideration_dimensions: Mapped[list] = mapped_column(JSON, default=list)  # 影响判断的考虑维度
+    feedback_note: Mapped[str] = mapped_column(Text, default="")  # 反馈页固定提示
+    related_reading: Mapped[list] = mapped_column(JSON, default=list)
     related_topic_ids: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|published|offline
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -100,7 +104,8 @@ class Topic(Base):
 
 
 class Source(Base):
-    """议题来源。verified=False 时前端显示“待核实”，Agent 不得据此下确定性结论。"""
+    """议题来源。核验状态已下沉到单条 claim（claims[].verification），
+    此处不再表达“整条来源是否可信”。verified 列仅为旧库兼容保留，接口不再暴露。"""
 
     __tablename__ = "sources"
 
@@ -109,7 +114,10 @@ class Source(Base):
     title: Mapped[str] = mapped_column(String(300))
     url: Mapped[str] = mapped_column(String(600), default="")
     source_type: Mapped[str] = mapped_column(String(32), default="news")  # official|news|paper|report|opinion
-    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    publisher: Mapped[str] = mapped_column(String(200), default="")
+    published_at: Mapped[str] = mapped_column(String(32), default="")
+    language: Mapped[str] = mapped_column(String(16), default="")
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)  # 已废弃：仅为旧库兼容
     checked_at: Mapped[str] = mapped_column(String(32), default="")
     note: Mapped[str] = mapped_column(String(300), default="")
 

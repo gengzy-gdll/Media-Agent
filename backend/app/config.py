@@ -35,6 +35,10 @@ def _load_dotenv(path: Path) -> None:
 
 _load_dotenv(BASE_DIR / ".env")
 
+# 测试与预览可指向另一套议题目录（例如 tests/fixtures/topics）
+if os.environ.get("CONTENT_DIR"):
+    CONTENT_DIR = Path(os.environ["CONTENT_DIR"])
+
 
 def _get(key: str, default: str = "") -> str:
     return os.environ.get(key, default)

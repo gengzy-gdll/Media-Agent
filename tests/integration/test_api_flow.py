@@ -14,7 +14,7 @@ from tests.conftest import register_user
 @pytest.mark.parametrize("invalid", [None, "missing", "duplicate", "blocked"])
 def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     headers = register_user(client)["headers"]
-    sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
+    sid = client.post("/api/sessions", json={"topic_id": "fx-binary"}, headers=headers).json()["id"]
     path = f"/api/sessions/{sid}"
     turn = {
         "reply": "你看重证明能否指导研究。",
@@ -51,13 +51,14 @@ def test_structured_challenge(client, seeded_topics, monkeypatch, invalid):
     body = response.json()
     assert body["state"] == "counter_argument"
     assert body["messages"][-2]["content"] == turn["options"][0]
-    assert body["messages"][-1]["turn"] == turn
+    # 反方挑战取 fx-binary 的 ca-oppose-1：bridge 逐字前置到 reply
+    assert body["messages"][-1]["turn"] == dict(turn, reply="先看支持一方最强的理由。" + turn["reply"])
 
 
 @pytest.fixture
 def layered_model(client, seeded_topics, monkeypatch):
     headers = register_user(client)["headers"]
-    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 2}, headers=headers).json()["id"]
+    sid = client.post("/api/sessions", json={"topic_id": "fx-binary", "max_rounds": 2}, headers=headers).json()["id"]
     branches = [
         {"claim": f"主张{i}" + "据" * 57, "reasons": [f"理由{j}" + "据" * 57 for j in range(5)]}
         for i in range(3)
@@ -89,11 +90,11 @@ def test_layered_replies_round_trip(client, layered_model, shape):
     if shape == "extra_branches":
         turn["reply_branches"].append({**turn["reply_branches"][0], "claim": "多余主张"})
     body = client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers).json()
-    assert body["state"] == "counter_argument"
+    assert body["state"] == "reason_clarification"  # 日程第 0 项总是理由澄清
     sent = "我仍重视能否解释证明。"
     turn.update(agent_stance="oppose", stance_change={"stance": "support", "quote": "我改为支持"})
     updated = client.post(f"{path}/messages", json={"text": "我改为支持。" + sent}, headers=headers).json()
-    assert updated["state"] == "condition_change"
+    assert updated["state"] == "counter_argument"
     assert updated["messages"][-1]["turn"]["agent_stance"] == "oppose"
     assert client.get(path, headers=headers).json()["messages"] == updated["messages"]
     for result in (body, updated):
@@ -147,19 +148,21 @@ def test_invalid_reply_branches_keep_agent_message(client, layered_model, invali
 
 
 def test_legacy_agent_message(client, seeded_topics):
+    """旧 schema（challenge_script）议题经加载器转换后，降级素材仍可用。"""
     headers = register_user(client)["headers"]
-    sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
+    sid = client.post("/api/sessions", json={"topic_id": "fx-legacy"}, headers=headers).json()["id"]
     path = f"/api/sessions/{sid}"
     client.post(f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers)
     message = client.get(path, headers=headers).json()["messages"][-1]
     assert "turn" not in message
-    assert "进步" in message["content"]
+    assert message["content"].startswith("（降级模式）")
+    assert "无人能理解" in message["content"]
 
 
 @pytest.mark.parametrize(("initial", "opposite"), [("support", "oppose"), ("oppose", "support")])
 def test_debate_opens_and_switches_only_on_explicit_change(client, seeded_topics, monkeypatch, initial, opposite):
     headers = register_user(client)["headers"]
-    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 5}, headers=headers).json()["id"]
+    sid = client.post("/api/sessions", json={"topic_id": "fx-binary", "max_rounds": 5}, headers=headers).json()["id"]
     path = f"/api/sessions/{sid}"
     changed = "我改为反对" if opposite == "oppose" else "我改为支持"
     turn = {"reply": "这条理由不足以支持结论。", "position": "成果应按其作用评价。",
@@ -174,7 +177,7 @@ def test_debate_opens_and_switches_only_on_explicit_change(client, seeded_topics
     monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
     monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: json.dumps(next(outputs)))
     body = client.post(f"{path}/judgment", json={"stance": initial, "reason": "研究价值取决于后续使用"}, headers=headers).json()
-    assert body["state"] == "counter_argument"
+    assert body["state"] == "reason_clarification"
     assert body["rounds_used"] == 1
     assert body["messages"][-1]["turn"]["agent_stance"] == opposite
     for text, agent in [("假设可以复核，我会动摇", opposite), ("我承认有这个风险", None),
@@ -190,8 +193,9 @@ def test_debate_opens_and_switches_only_on_explicit_change(client, seeded_topics
 
 
 def test_missing_reason_and_single_challenge_round(client, seeded_topics, monkeypatch):
+    """max_rounds=2：澄清 + 一轮反方挑战，之后直接进入重新判断。"""
     headers = register_user(client)["headers"]
-    sid = client.post("/api/sessions", json={"topic_id": "ai-proof", "max_rounds": 1}, headers=headers).json()["id"]
+    sid = client.post("/api/sessions", json={"topic_id": "fx-binary", "max_rounds": 2}, headers=headers).json()["id"]
     path = f"/api/sessions/{sid}"
     options = ["重视可验证性", "重视可解释性", "考虑研究应用"]
     outputs = iter([
@@ -204,11 +208,54 @@ def test_missing_reason_and_single_challenge_round(client, seeded_topics, monkey
     monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
     monkeypatch.setattr(orchestrator.llm, "chat", lambda **_: next(outputs))
     body = client.post(f"{path}/judgment", json={"stance": "support"}, headers=headers).json()
-    assert body["state"] == "reason_clarification" and body["rounds_used"] == 0
+    assert body["state"] == "reason_clarification" and body["rounds_used"] == 1
     assert body["messages"][-1]["content"] == "你依据什么判断？"
     for text, state in [(options[0], "counter_argument"), (options[2], "rejudgment")]:
         body = client.post(f"{path}/messages", json={"text": text}, headers=headers).json()
-        assert body["state"] == state and body["rounds_used"] == 1
+        assert body["state"] == state and body["rounds_used"] == 2
+
+
+def _walk_defer(client, headers, topic_id="fx-binary", **create):
+    sid = client.post("/api/sessions", json={"topic_id": topic_id, **create}, headers=headers).json()["id"]
+    path = f"/api/sessions/{sid}"
+    body = client.post(f"{path}/judgment", json={"stance": "undecided", "reason": "信息不够"}, headers=headers).json()
+    states = [body["state"]]
+    while body["state"] != "rejudgment":
+        body = client.post(f"{path}/messages", json={"text": "再想想"}, headers=headers).json()
+        states.append(body["state"])
+    return path, body, states
+
+
+def test_defer_branch_never_counters(client, seeded_topics):
+    """暂不判断：C → C → CC → CC，全程没有反方挑战；max_rounds 固定为 4。"""
+    headers = register_user(client)["headers"]
+    path, body, states = _walk_defer(client, headers)
+    assert states == ["reason_clarification", "reason_clarification",
+                      "condition_change", "condition_change", "rejudgment"]
+    assert body["max_rounds"] == 4 and body["rounds_used"] == 4
+    agent = [m["content"] for m in body["messages"] if m["role"] == "agent"]
+    # 暂不判断专用澄清组按 sequence 选取，bridge 逐字前置
+    assert "你最看重的是哪一个标准" in agent[0]
+    assert "关于你还需要的信息：还缺哪方面的信息？" in agent[1]
+    assert "换一个条件。如果规模扩大十倍" in agent[2]
+    # 暂不判断 → 暂不判断：不追问支持程度
+    r = client.post(f"{path}/rejudgment", json={"stance": "undecided"}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] is False and r.json()["certainty_shift"] == ""
+
+
+def test_defer_respects_user_lowered_rounds(client, seeded_topics):
+    headers = register_user(client)["headers"]
+    _, body, states = _walk_defer(client, headers, max_rounds=2)
+    assert states == ["reason_clarification", "reason_clarification", "rejudgment"]
+    assert body["max_rounds"] == 2
+
+
+def test_defer_to_stance_needs_no_certainty(client, seeded_topics):
+    headers = register_user(client)["headers"]
+    path, _, _ = _walk_defer(client, headers)
+    r = client.post(f"{path}/rejudgment", json={"stance": "support", "reason": "想清楚了"}, headers=headers)
+    assert r.status_code == 200 and r.json()["changed"] is True
 
 
 class TestTopicVisibility:
@@ -221,28 +268,42 @@ class TestTopicVisibility:
         assert len(seeded_topics) >= 3
         for t in seeded_topics.values():
             assert t["status"] == "published"
-            # v2：两立场制
-            keys = {o["key"] for o in t["options"]}
-            assert keys == {"support", "oppose"}
+            # 内容给出 ≥2 个明确立场；后端统一追加“暂不判断”（kind=defer）
+            assert t["options"][-1] == {"key": "undecided", "id": "undecided", "label": "暂不判断", "kind": "defer"}
+            assert sum(o["kind"] == "stance" for o in t["options"]) >= 2
+            assert all(o["key"] == o["id"] for o in t["options"])
 
     def test_topic_detail_layers(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         t = client.get(f"/api/topics/{topic_id}").json()
-        assert t["facts"] and t["opinions"] and "hypotheses" in t
-        assert "epigraph" in t
+        assert "epigraph" in t and t["judgment_prompt"]
+        # claim 级核验：没有 facts/opinions/hypotheses，也没有来源级 verified
+        assert not {"facts", "opinions", "hypotheses", "challenge_script"} & t.keys()
+        # 预写挑战素材不对外暴露
+        assert "challenge_groups" not in t
+        claims = {c["id"]: c for c in t["claims"]}
+        assert claims["fact-key"]["verification"] == "pending"
+        assert claims["fact-key"]["is_key"] and claims["fact-key"]["check_level"] == "quote_checked"
+        assert claims["fact-disputed"]["verification"] == "disputed" and claims["fact-disputed"]["dispute_note"]
+        kinds = {k: next(c for c in t["claims"] if c["kind"] == k) for k in ("fact", "opinion", "assumption")}
+        assert kinds["opinion"]["holder"] and kinds["opinion"]["verification"] == "not_applicable"
+        assert kinds["assumption"]["basis"] and kinds["assumption"]["verification"] == "not_applicable"
+        assert kinds["fact"]["source_refs"][0] == {"source_id": "s1", "locator": "第 2 段"}
+        assert t["consideration_dimensions"] and t["feedback_note"]
         assert isinstance(t["sources"], list) and t["sources"]
-        assert any(s["verified"] for s in t["sources"])
-        assert any(not s["verified"] for s in t["sources"])
+        for src in t["sources"]:
+            assert "verified" not in src and "::" not in src["id"]
+            assert {"publisher", "published_at", "language"} <= src.keys()
 
 
 class TestFullSessionFlow:
     def test_full_flow_changed_stance(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         # 开启数据权限（模拟用户点进页面同意）
         client.patch("/api/me/settings", json={"allow_history": True, "allow_stats": True, "allow_weekly": True}, headers=u["headers"])
 
-        sid = client.post("/api/sessions", json={"topic_id": topic_id, "max_rounds": 2}, headers=u["headers"]).json()["id"]
+        sid = client.post("/api/sessions", json={"topic_id": topic_id, "max_rounds": 3}, headers=u["headers"]).json()["id"]
 
         j = client.post(
             f"/api/sessions/{sid}/judgment",
@@ -282,7 +343,8 @@ class TestFullSessionFlow:
         assert after["kept"] is True
 
         st = client.get(f"/api/statistics/{topic_id}").json()
-        assert st["n"] >= 1
+        assert st["n_bucket"] == "<10"  # stats-v1：小样本只给桶，不给精确人数
+        assert st["n"] is None
 
         # 数据统计栏目
         mine = client.get("/api/stats/me", headers=u["headers"]).json()
@@ -298,7 +360,7 @@ class TestFullSessionFlow:
         assert mine["weekly_note"] is None
 
     def test_rejudgment_same_stance_requires_certainty(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         sid = client.post("/api/sessions", json={"topic_id": topic_id}, headers=u["headers"]).json()["id"]
         client.post(
@@ -325,7 +387,7 @@ class TestFullSessionFlow:
         assert mine["sessions"][0]["certainty_shift"] == "more_certain"
 
     def test_skip_no_judgment(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         sid = client.post("/api/sessions", json={"topic_id": topic_id}, headers=u["headers"]).json()["id"]
         client.post(f"/api/sessions/{sid}/judgment", json={"stance": "oppose", "reason": "误差不明"}, headers=u["headers"])
@@ -333,7 +395,7 @@ class TestFullSessionFlow:
         assert nj.json()["state"] == "feedback"
 
     def test_too_long_input_rejected(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         sid = client.post("/api/sessions", json={"topic_id": topic_id}, headers=u["headers"]).json()["id"]
         r = client.post(
@@ -344,7 +406,7 @@ class TestFullSessionFlow:
         assert r.status_code == 422
 
     def test_injection_wrapped_not_blocked(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         sid = client.post("/api/sessions", json={"topic_id": topic_id}, headers=u["headers"]).json()["id"]
         client.post(
@@ -416,7 +478,8 @@ class TestAdminGate:
         pub = client.get(f"/api/topics/{tid}").json()
         assert pub["title"] == "修改后的标题"
         # 未提交的板块不被清空（挑战脚本沿用）
-        assert pub.get("challenge_script") or detail["challenge_script"]
+        after_edit = client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()
+        assert after_edit["challenge_groups"] == detail["challenge_groups"] != []
         logs = client.get("/api/admin/review-logs", headers=admin["headers"]).json()
         assert "edit" in [l["action"] for l in logs if l["topic_id"] == tid]
         # id 不可修改
@@ -438,6 +501,100 @@ class TestAdminGate:
         logs = client.get("/api/admin/review-logs", headers=admin["headers"]).json()
         actions = [l["action"] for l in logs if l["topic_id"] == tid]
         assert "create" in actions and "publish" in actions and "offline" in actions
+
+    def _new_topic(self, client, admin):
+        draft = {
+            "id": "verify-topic-" + uuid.uuid4().hex[:6],
+            "title": "核验测试议题",
+            "domain": "ai",
+            "summary": "测试 claim 级核验",
+            "context": "测试",
+            "claims": [
+                {"id": "f1", "kind": "fact", "text": "事实一", "verification": "pending",
+                 "source_refs": [{"source_id": "s1", "locator": "第 1 段"}]},
+                {"id": "f2", "kind": "fact", "text": "事实二", "verification": "unverifiable"},
+                {"id": "o1", "kind": "opinion", "text": "观点", "holder": "一方",
+                 "verification": "not_applicable"},
+            ],
+            "options": [{"id": "support", "label": "支持"}, {"id": "oppose", "label": "反对"}],
+            "sources": [{"id": "s1", "title": "来源", "url": "https://example.org/x",
+                         "source_type": "news", "publisher": "出版方", "published_at": "2026-01-01",
+                         "checked_at": "2026-12-02", "language": "zh-CN"}],
+        }
+        r = client.post("/api/admin/topics", json=draft, headers=admin["headers"])
+        assert r.status_code == 201, r.text
+        return draft["id"]
+
+    def test_publish_marks_only_reviewed_facts(self, client, admin):
+        tid = self._new_topic(client, admin)
+        p = client.post(
+            f"/api/admin/topics/{tid}/publish",
+            json={"reviewer": "管理员", "note": "逐条核对", "verified_claim_ids": ["f1"]},
+            headers=admin["headers"],
+        )
+        assert p.status_code == 200, p.text
+        assert p.json()["verified_claims"] == 1
+        claims = {c["id"]: c for c in client.get(f"/api/topics/{tid}").json()["claims"]}
+        assert claims["f1"]["verification"] == "verified"
+        assert "人工审核" in claims["f1"]["verification_note"]
+        assert claims["f2"]["verification"] == "unverifiable"  # 未点名的不动
+        assert claims["o1"]["verification"] == "not_applicable"
+
+    def test_publish_rejects_non_fact_and_unknown_claim(self, client, admin):
+        tid = self._new_topic(client, admin)
+        for bad in (["o1"], ["nope"]):
+            r = client.post(
+                f"/api/admin/topics/{tid}/publish",
+                json={"reviewer": "管理员", "note": "", "verified_claim_ids": bad},
+                headers=admin["headers"],
+            )
+            assert r.status_code == 422, bad
+        claims = {c["id"]: c for c in client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()["claims"]}
+        assert claims["f1"]["verification"] == "pending"  # 失败请求不改任何状态
+
+    def test_admin_edit_cannot_sneak_verified(self, client, admin):
+        tid = self._new_topic(client, admin)
+        detail = client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()
+        claims = [dict(c) for c in detail["claims"]]
+        next(c for c in claims if c["id"] == "f1")["verification"] = "verified"
+        e = client.put(
+            f"/api/admin/topics/{tid}",
+            json={"id": tid, "title": detail["title"], "domain": detail["domain"],
+                  "summary": detail["summary"], "context": detail["context"], "claims": claims},
+            headers=admin["headers"],
+        )
+        assert e.status_code == 200, e.text
+        saved = {c["id"]: c for c in client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()["claims"]}
+        assert saved["f1"]["verification"] == "pending"
+
+    def test_admin_edit_keeps_reviewed_verification(self, client, admin):
+        tid = self._new_topic(client, admin)
+        client.post(
+            f"/api/admin/topics/{tid}/publish",
+            json={"reviewer": "管理员", "note": "", "verified_claim_ids": ["f1"]},
+            headers=admin["headers"],
+        )
+        detail = client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()
+        e = client.put(
+            f"/api/admin/topics/{tid}",
+            json={"id": tid, "title": "改标题", "domain": detail["domain"],
+                  "summary": detail["summary"], "context": detail["context"]},
+            headers=admin["headers"],
+        )
+        assert e.status_code == 200, e.text
+        saved = {c["id"]: c for c in client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()["claims"]}
+        assert saved["f1"]["verification"] == "verified"
+        # 改了文本 → 退回 pending，需重新人工审核
+        claims = [dict(c) for c in detail["claims"]]
+        next(c for c in claims if c["id"] == "f1")["text"] = "改过的事实"
+        client.put(
+            f"/api/admin/topics/{tid}",
+            json={"id": tid, "title": "改标题", "domain": detail["domain"],
+                  "summary": detail["summary"], "context": detail["context"], "claims": claims},
+            headers=admin["headers"],
+        )
+        saved = {c["id"]: c for c in client.get(f"/api/admin/topics/{tid}", headers=admin["headers"]).json()["claims"]}
+        assert saved["f1"]["verification"] == "pending"
 
     def test_invalid_topic_payload_rejected(self, client, admin):
         bad = {
@@ -483,7 +640,7 @@ class TestAdminGate:
 
 class TestOpinionWall:
     def test_share_and_like(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         client.patch("/api/me/settings", json={"allow_stats": True}, headers=u["headers"])
         r = client.post(
@@ -503,7 +660,7 @@ class TestOpinionWall:
         assert any(o["id"] == oid for o in mine["opinions"])
 
     def test_opinion_content_guard(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         client.patch("/api/me/settings", json={"allow_stats": True}, headers=u["headers"])
         r = client.post(

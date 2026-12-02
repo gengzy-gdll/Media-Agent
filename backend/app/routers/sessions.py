@@ -154,6 +154,10 @@ def submit_judgment(
 
     session.initial_stance = body.stance
     session.initial_reason = body.reason
+    # 暂不判断走独立日程（澄清、澄清、条件变化、条件变化），不进入反方挑战；
+    # 用户主动选了更少的轮数时尊重用户，不加压。
+    if body.stance == orchestrator.UNDECIDED and session.max_rounds >= config.DEFAULT_CHALLENGE_ROUNDS:
+        session.max_rounds = orchestrator.DEFER_ROUNDS
     session.state = "reason_clarification"
     orchestrator.add_message(db, session.id, "user", body.reason or "（用户未填写理由）", "initial_judgment")
     step = orchestrator.clarification_step(db, topic, session, body.reason)
@@ -250,6 +254,9 @@ def submit_rejudgment(
     session.changed = bool(session.initial_stance and body.stance != session.initial_stance)
     if session.changed:
         session.certainty_shift = ""  # 改变立场时不需要程度追问
+    elif body.stance == orchestrator.UNDECIDED:
+        # 暂不判断 → 暂不判断：没有“支持程度”可问
+        session.certainty_shift = ""
     else:
         # 立场不变 → 必须回答支持程度变化
         if body.certainty_shift not in orchestrator.CERTAINTY_LEVELS:

@@ -10,12 +10,15 @@ from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, message_t
 
 
 def source_payload(s: Source) -> dict:
+    """来源只描述“这是哪份材料”；是否可信由引用它的 claim.verification 表达。"""
     return {
-        "id": s.id,
+        "id": s.id.split("::", 1)[1] if "::" in s.id else s.id,
         "title": s.title,
         "url": s.url,
         "source_type": s.source_type,
-        "verified": s.verified,
+        "publisher": s.publisher,
+        "published_at": s.published_at,
+        "language": s.language,
         "checked_at": s.checked_at,
         "note": s.note,
     }
@@ -41,6 +44,10 @@ def topic_card(topic: Topic, participants_n: int | None = None, participated: bo
 
 
 def topic_payload(topic: Topic, sources: list[Source]) -> dict:
+    """议题详情。claims 是唯一的材料视图：每条都带自己的核验状态。
+
+    challenge_groups 不对外暴露——提前给出挑战素材会让“挑战”失效。
+    """
     return {
         "id": topic.id,
         "title": topic.title,
@@ -48,12 +55,14 @@ def topic_payload(topic: Topic, sources: list[Source]) -> dict:
         "summary": topic.summary,
         "epigraph": topic.epigraph,
         "context": topic.context,
-        "facts": topic.facts,
-        "opinions": topic.opinions,
-        "hypotheses": topic.hypotheses,
+        "judgment_prompt": topic.judgment_prompt,
+        "claims": topic.claims or [],
         "stakeholders": topic.stakeholders,
         "options": topic.options,
         "stance_opposites": topic.stance_opposites,
+        "consideration_dimensions": topic.consideration_dimensions or [],
+        "feedback_note": topic.feedback_note or "",
+        "related_reading": topic.related_reading or [],
         "related_topic_ids": topic.related_topic_ids,
         "status": topic.status,
         "version": topic.version,

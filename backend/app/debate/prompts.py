@@ -38,32 +38,45 @@ def _base_rules(role: str | None = None) -> str:
     )
 
 
+# claim 的核验状态决定它在提示词里的措辞：只有 verified 才能当作确定事实。
+VERIFICATION_NOTES = {
+    "verified": "",
+    "pending": "（待核实：不得作为确定事实，只能说明“这一点尚待核实”）",
+    "disputed": "（存在争议：双方说法不一，不得作为确定事实）",
+    "unverifiable": "（无法核验：不得作为确定事实）",
+    "not_applicable": "",
+}
+
+
+def _claim_line(c: dict) -> str:
+    kind = c.get("kind")
+    text = c.get("text", "")
+    if kind == "fact":
+        note = VERIFICATION_NOTES.get(c.get("verification", "pending"), VERIFICATION_NOTES["pending"])
+        return f"- [事实{note}] {text}"
+    if kind == "opinion":
+        return f"- [观点 · {c.get('holder') or c.get('label', '')}] {text}"
+    return f"- [假设 · 依据：{c.get('basis', '')}] {text}"
+
+
 def _topic_material(topic) -> str:
-    """把已审核议题材料注入系统提示词。"""
-    facts = "\n".join(
-        f"- {f.get('text', '')}" for f in (topic.facts or [])
-    )
-    opinions = "\n".join(
-        f"- [{o.get('label', '')}] {o.get('text', '')}" for o in (topic.opinions or [])
-    )
-    hypotheses = "\n".join(
-        f"- {h.get('text', '')}（{h.get('note', '待核实')}）" for h in (topic.hypotheses or [])
-    )
+    """把已审核议题材料注入系统提示词；每条 claim 原样带上自己的核验状态。"""
+    claims = "\n".join(_claim_line(c) for c in (topic.claims or []))
     stakeholders = "\n".join(
         f"- {s.get('role', '')}：{s.get('interest', '')}" for s in (topic.stakeholders or [])
     )
     stance_labels = "、".join(
         f"{o.get('key')}={o.get('label', '')}" for o in (topic.options or [])
     )
+    dimensions = "、".join(str(d) for d in (topic.consideration_dimensions or []))
     return (
         f"【议题材料】\n"
         f"议题标题：{topic.title}\n"
         f"议题情境：{topic.summary}\n"
-        f"已知事实：\n{facts or '（无）'}\n"
-        f"各方观点：\n{opinions or '（无）'}\n"
-        f"待核实信息：\n{hypotheses or '（无）'}\n"
+        f"材料（每条标注类型与核验状态）：\n{claims or '（无）'}\n"
         f"利益相关者：\n{stakeholders or '（无）'}\n"
         f"立场选项（key=标签）：{stance_labels}\n"
+        + (f"值得考虑的维度：{dimensions}\n" if dimensions else "")
     )
 
 

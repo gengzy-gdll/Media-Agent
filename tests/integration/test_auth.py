@@ -62,7 +62,7 @@ class TestAuth:
         ).status_code == 422
 
     def test_participation_requires_login(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         assert client.post("/api/sessions", json={"topic_id": topic_id}).status_code == 401
         assert client.post(
             "/api/debates", json={"topic_id": topic_id, "mode": "agent", "stance": "support"}
@@ -73,7 +73,7 @@ class TestAuth:
         assert client.get("/api/stats/me").status_code == 401
 
     def test_browsing_public(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         assert client.get("/api/topics").status_code == 200
         assert client.get(f"/api/topics/{topic_id}").status_code == 200
         assert client.get(f"/api/statistics/{topic_id}").status_code == 200
@@ -104,7 +104,7 @@ class TestProfileAndSettings:
 
     def test_close_settings_purges(self, client, seeded_topics):
         u = register_user(client)
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         # 先开启历史与统计授权（模拟用户点进页面同意）
         client.patch("/api/me/settings", json={"allow_history": True, "allow_stats": True}, headers=u["headers"])
         sid = client.post("/api/sessions", json={"topic_id": topic_id}, headers=u["headers"]).json()["id"]
@@ -130,7 +130,7 @@ class TestProfileAndSettings:
 
     def test_notifications_flow(self, client, seeded_topics):
         """匹配成功应产生通知；全部已读后未读数归零。"""
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         a = register_user(client)
         b = register_user(client)
         r_a = client.post(
