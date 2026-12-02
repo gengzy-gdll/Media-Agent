@@ -26,6 +26,7 @@ const emptyStats = { profile: {}, weekly: null, sessions: [], debates: [], opini
 // Backend demonstration responses supplied with bbb23cf; kept byte-for-byte.
 const actualStats = require('./fixtures/stats-v1-sample.json');
 const actualFinish = require('./fixtures/stats-v1-finish-distribution.json');
+const fixedPartial = require('./fixtures/stats-v1-partial-cb9375e.json');
 async function until(predicate) {
   for (let i = 0; i < 80; i++) {
     if (predicate()) return;
@@ -85,6 +86,37 @@ test('suppressed cells have no width or zero, server percentages are not renorma
   assert.equal((app.textContent.match(/比例隐藏/g) || []).length, 6);
   assert.equal(app.querySelector('.bar i').style.width, '60%');
   assert.doesNotMatch(app.innerHTML, /100%|NaN|undefined/);
+});
+
+test('fixed backend partial suppression keeps visible bars but hides all raw summaries', async (t) => {
+  const { app } = mount(t, '#/stats/groups', { overall: fixedPartial });
+  await until(() => app.querySelector('.bar-row'));
+  assert.deepEqual([...app.querySelectorAll('.bar i')].map(e => e.style.width),
+    ['60%', '60%', '50%', '50%']);
+  assert.equal((app.textContent.match(/比例隐藏/g) || []).length, 4);
+  assert.doesNotMatch(app.textContent, /改变立场 \d+ 人|暂不判断 \d+ 人|null|undefined|NaN/);
+});
+
+test('fact verification belongs to each claim, including facts without a source', async (t) => {
+  const statuses = ['verified', 'pending', 'disputed', 'unverifiable', 'not_applicable', undefined];
+  const { app } = mount(t, '#/topic/demo', { respond: ({ url }) => {
+    if (url === '/api/topics/demo') return { body: { ...topic,
+      facts: statuses.map((verification, i) => ({ text: `演示事实 ${i}`, verification,
+        source_ids: i < 2 ? ['shared'] : [] })),
+      sources: [{ id: 'shared', title: '同一份来源', url: 'https://example.com/source', verified: true }],
+      opinions: [{ label: '演示持方', text: '演示观点' }],
+      hypotheses: [{ text: '演示假设', note: '演示依据' }],
+    } };
+  } });
+  await until(() => app.querySelector('.fact-item'));
+  const facts = [...app.querySelectorAll('.fact-item')];
+  assert.deepEqual(facts.map(e => e.querySelector('.claim-verification')?.textContent),
+    ['事实核验：已核验', '事实核验：待核实', '事实核验：有争议', '事实核验：不可核验', '事实核验：不适用', '事实核验：未标注']);
+  assert.equal(app.querySelectorAll('a.src-chip.src-ok').length, 0);
+  assert.ok(facts[0].querySelector('.claim-verification.src-ok'));
+  for (const a of app.querySelectorAll('.fact-item a')) assert.equal(a.textContent, '来源：同一份来源');
+  assert.match(app.textContent, /演示观点/);
+  assert.match(app.textContent, /演示假设/);
 });
 
 test('real zero stays 0%; absent cells stay hidden', async (t) => {

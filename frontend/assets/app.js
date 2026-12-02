@@ -326,10 +326,11 @@
     const t = await API.topic(id);
     let wall = [];
     try { wall = await API.topicOpinions(id); } catch { /* 忽略 */ }
-    const sourceChip = (s) =>
-      s.verified
-        ? `<span class="src-chip src-ok">✓ 已核验</span>`
-        : `<span class="src-chip src-unknown">待核实</span>`;
+    const verificationLabels = new Map([
+      ['verified', '已核验'], ['pending', '待核实'], ['disputed', '有争议'],
+      ['unverifiable', '不可核验'], ['not_applicable', '不适用'],
+    ]);
+    const factChip = (f) => `<span class="src-chip claim-verification ${f.verification === 'verified' ? 'src-ok' : 'src-unknown'}">事实核验：${verificationLabels.get(f.verification) || '未标注'}</span>`;
 
     $app().innerHTML = `
       <div class="read-wrap">
@@ -350,8 +351,8 @@
               .filter(Boolean);
             return `<div class="fact-item">
               <span class="no">${i + 1}</span>
-              <div>${esc(f.text)}${srcs
-                .map((s) => ` <a class="src-chip ${s.verified ? "src-ok" : "src-unknown"}" href="${esc(s.url)}" target="_blank" rel="noopener">${s.verified ? "✓" : "?"} ${esc(s.title.slice(0, 18))}${sourceChip(s)}</a>`)
+              <div>${esc(f.text)}${factChip(f)}${srcs
+                .map((s) => ` <a class="src-chip" href="${esc(s.url)}" target="_blank" rel="noopener">来源：${esc((s.title || '查看来源').slice(0, 18))}</a>`)
                 .join("")}</div>
             </div>`;
           }).join("")}

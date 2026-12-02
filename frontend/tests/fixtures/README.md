@@ -18,3 +18,11 @@
 - claims-only 议题响应与现有阅读页 facts/opinions/hypotheses、source_ids、source.verified 不兼容；管理员也仍读写旧三字段。已请求后端提供其提出的只读兼容并明确管理员写入边界。claim 核验状态不能直接当作来源核验状态。
 
 这些附件没有覆盖部分格子隐藏的服务端行为，渲染回放通过不表示上述后端隐私问题已经修复。
+
+## cb9375e 修复复核
+
+2026-12-02：只读抽出该提交的 `_cell_ids`、`_build_group`、`_distribution_rows` 函数执行同一 20 人案例（选项为 support / oppose / undecided）。结果保存为 `stats-v1-partial-cb9375e.json`，这是函数执行结果，非 HTTP 附件：final.suppressed=false，oppose/undecided 两格隐藏，switched/no_judgment/minority_count=null，certainty={}。JSDOM 回放仅显示 60/60/50/50 四条可见比例，不显示精确汇总。
+
+同时只读执行该提交的 legacy_projections / legacy_claims_from_fields：相同文本保留原 id 和 verified，改动文本退回 pending；序列化和管理员路由代码已核对旧三字段映射。未执行管理员 HTTP 写入端到端测试。
+
+前端新增事实级核验标记：覆盖五种状态和缺失状态，同一来源被不同核验状态的事实引用时各自展示，来源不带核验徽章。新增测试修改前失败，修改后通过；合计 24 项前端测试、语法检查通过。真实浏览器视觉检查仍未完成。
