@@ -1,0 +1,87 @@
+{
+  "topic_id": "course-ai",
+  "min_sample": 10,
+  "overall": {
+    "n": 37,
+    "n_bucket": null,
+    "suppressed": false,
+    "reason": null,
+    "threshold_met": true,
+    "groups": {
+      "initial": {
+        "suppressed": false,
+        "reason": null,
+        "cells": [
+          {
+            "id": "ban",
+            "label": "支持禁止",
+            "percent": 49,
+            "suppressed": false
+          },
+          {
+            "id": "allow",
+            "label": "支持放开",
+            "percent": 51,
+            "suppressed": false
+          },
+          {
+            "id": "undecided",
+            "label": "暂不判断",
+            "percent": 0,
+            "suppressed": false
+          }
+        ]
+      },
+      "final": {
+        "suppressed": false,
+        "reason": null,
+        "cells": [
+          {
+            "id": "ban",
+            "label": "支持禁止",
+            "percent": 49,
+            "suppressed": false
+          },
+          {
+            "id": "allow",
+            "label": "支持放开",
+            "percent": 51,
+            "suppressed": false
+          },
+          {
+            "id": "undecided",
+            "label": "暂不判断",
+            "percent": 0,
+            "suppressed": false
+          }
+        ]
+      },
+      "changed": {
+        "suppressed": false,
+        "reason": null,
+        "cells": [
+          {
+            "id": "changed",
+            "label": "改变了",
+            "percent": 32,
+            "suppressed": false
+          },
+          {
+            "id": "unchanged",
+            "label": "未改变",
+            "percent": 68,
+            "suppressed": false
+          }
+        ]
+      }
+    },
+    "switched": 12,
+    "no_judgment": 0,
+    "minority_count": 18,
+    "certainty": {
+      "more_certain": 24,
+      "no_change": 1,
+      "understand_other": 0
+    }
+  }
+}

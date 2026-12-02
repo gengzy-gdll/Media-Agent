@@ -23,6 +23,9 @@ const mixed = { n: 20, suppressed: false, groups: {
   ] },
 } };
 const emptyStats = { profile: {}, weekly: null, sessions: [], debates: [], opinions: [] };
+// Backend demonstration responses supplied with bbb23cf; kept byte-for-byte.
+const actualStats = require('./fixtures/stats-v1-sample.json');
+const actualFinish = require('./fixtures/stats-v1-finish-distribution.json');
 async function until(predicate) {
   for (let i = 0; i < 80; i++) {
     if (predicate()) return;
@@ -130,6 +133,52 @@ function session(state, rounds = 1) {
       { role: 'agent', state, content: '虚构澄清或条件问题', created_at: '2026-12-02T00:00:00Z' },
     ] };
 }
+test('backend stats-v1 response renders exact overall percentages and labels', async (t) => {
+  const { app } = mount(t, '#/stats/groups', { overall: actualStats.overall });
+  await until(() => app.querySelector('.bar-row'));
+  assert.deepEqual([...app.querySelectorAll('.bar i')].map(e => e.style.width),
+    ['50%', '50%', '0%', '50%', '50%', '0%', '33%', '67%']);
+  assert.match(app.textContent, /共 36 人完成判断/);
+  assert.match(app.textContent, /支持禁止/);
+  assert.match(app.textContent, /支持放开/);
+  assert.match(app.textContent, /改变立场 12 人/);
+  assert.doesNotMatch(app.textContent, /undefined|NaN|null/);
+});
+
+test('backend stats-v1 age response hides the small group and keeps visible cells', async (t) => {
+  const { app, doc } = mount(t, '#/stats/groups', { respond: ({ url }) => {
+    if (url.startsWith('/api/stats/topics/demo')) return { body: actualStats };
+  } });
+  await until(() => doc.querySelector('[data-group]'));
+  doc.querySelector('[data-group]').click();
+  await until(() => app.querySelector('tbody'));
+  const rows = [...app.querySelectorAll('tbody tr')];
+  assert.equal(rows.length, 3);
+  assert.deepEqual([...rows[0].querySelectorAll('td')].map(e => e.textContent.trim()),
+    ['18-22 岁', '14 人', '50%', '50%', '0%']);
+  assert.deepEqual([...rows[1].querySelectorAll('td')].map(e => e.textContent.trim()),
+    ['23-30 岁', '13 人', '46%', '54%', '0%']);
+  assert.match(rows[2].textContent, /31-45/);
+  assert.match(rows[2].textContent, /样本不足 10 暂不展示统计/);
+  assert.doesNotMatch(rows[2].textContent, /7 人|%|null|undefined|仅显示计数/);
+});
+
+test('backend finish distribution renders without topic options in the response', async (t) => {
+  const { doc, app } = mount(t, '#/session/demo', { session: session('rejudgment', 4), respond: ({ url }) => {
+    if (url.endsWith('/rejudgment')) return { body: {} };
+    if (url.endsWith('/finish')) return { body: { feedback: { distribution: actualFinish } } };
+  } });
+  await until(() => doc.querySelector('[data-key="undecided"]'));
+  doc.querySelector('[data-key="undecided"]').click();
+  doc.getElementById('btn-rejudge-final').click();
+  await until(() => app.querySelector('.bar-row'));
+  assert.deepEqual([...app.querySelectorAll('.bar i')].map(e => e.style.width),
+    ['49%', '51%', '0%', '49%', '51%', '0%', '32%', '68%']);
+  assert.match(app.textContent, /共 37 人完成判断/);
+  assert.match(app.textContent, /支持禁止/);
+  assert.doesNotMatch(app.textContent, /undefined|NaN|null/);
+});
+
 test('defer follows server states with dynamic rounds and neutral agent labels', async (t) => {
   for (const [state, rounds] of [['reason_clarification', 1], ['reason_clarification', 2], ['condition_change', 3], ['condition_change', 4]]) {
     const { app } = mount(t, '#/session/demo', { session: session(state, rounds) });
