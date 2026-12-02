@@ -1,0 +1,11 @@
+{
+  "name": "media-agent-frontend-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "check": "node --check assets/app.js && node --check assets/api.js"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}
