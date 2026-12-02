@@ -1969,11 +1969,12 @@
           domain: document.getElementById("nt-domain").value,
           summary: document.getElementById("nt-summary").value.trim(),
           context: document.getElementById("nt-context").value.trim(),
-          options: [
-            { key: "support", label: "支持" },
-            { key: "oppose", label: "反对" },
-          ],
         };
+        // 编辑未提供选项设置：省略该字段，由后端沿用现有选项（含自动追加的暂不判断）。
+        if (!editId) body.options = [
+          { key: "support", label: "支持" },
+          { key: "oppose", label: "反对" },
+        ];
         const raw = detailEl.value.trim();
         if (raw) {
           const extra = JSON.parse(raw);

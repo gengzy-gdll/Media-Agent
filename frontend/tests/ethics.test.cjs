@@ -42,7 +42,8 @@ function mount(t, hash, options = {}) {
   t.after(() => dom.window.close());
   const w = dom.window, doc = w.document, calls = [];
   w.scrollTo = () => {};
-  const user = { id: 1, username: 'test', nickname: '测试用户' };
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  const user = { id: 1, username: 'test', nickname: '测试用户', ...options.user };
   w.localStorage.setItem('echo_user', JSON.stringify(user));
   w.localStorage.setItem('echo_token', 'mock-only');
   w.fetch = async (url, init) => {
@@ -68,6 +69,39 @@ function mount(t, hash, options = {}) {
   w.eval(source('app.js'));
   return { w, doc, calls, app: doc.getElementById('app') };
 }
+
+test('admin text edits leave options to the server; new drafts keep default options', async (t) => {
+  const detail = { ...topic, domain: 'ai', summary: '演示摘要', status: 'draft', version: 1,
+    options: [
+      { key: 'allow', id: 'allow', label: '允许', kind: 'stance' },
+      { key: 'conditional', id: 'conditional', label: '有条件允许', kind: 'stance' },
+      { key: 'deny', id: 'deny', label: '禁止', kind: 'stance' },
+      { key: 'undecided', id: 'undecided', label: '暂不判断', kind: 'defer' },
+    ] };
+  const { doc, calls } = mount(t, '#/admin', { user: { is_admin: true }, respond: ({ url, method }) => {
+    if (url === '/api/admin/topics/demo') return { body: detail };
+    if (url === '/api/admin/topics') return { body: method === 'POST' ? { id: 'new' } : [detail] };
+    if (url === '/api/admin/review-logs' || url === '/api/admin/users') return { body: [] };
+  } });
+  await until(() => doc.querySelector('[data-edit="demo"]'));
+  doc.querySelector('[data-edit="demo"]').click();
+  await until(() => doc.getElementById('nt-title')?.value === topic.title);
+  doc.getElementById('nt-title').value = '修改后的标题';
+  doc.getElementById('nt-save').click();
+  await until(() => calls.some(c => c.method === 'PUT'));
+  const update = calls.find(c => c.method === 'PUT');
+  assert.equal(update.body.title, '修改后的标题');
+  assert.equal(Object.hasOwn(update.body, 'options'), false);
+  await until(() => doc.getElementById('nt-title')?.value === '');
+  doc.getElementById('new-topic').click();
+  doc.getElementById('nt-id').value = 'new';
+  doc.getElementById('nt-title').value = '新议题';
+  doc.getElementById('nt-save').click();
+  await until(() => calls.some(c => c.method === 'POST'));
+  assert.deepEqual(calls.find(c => c.method === 'POST').body.options,
+    [{ key: 'support', label: '支持' }, { key: 'oppose', label: '反对' }]);
+  await until(() => doc.getElementById('nt-title')?.value === '');
+});
 
 test('small samples hide counts and all bars, including legacy exact n', async (t) => {
   for (const n of [null, 7]) {
