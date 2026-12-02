@@ -23,6 +23,10 @@ const mixed = { n: 20, suppressed: false, groups: {
   ] },
 } };
 const emptyStats = { profile: {}, weekly: null, sessions: [], debates: [], opinions: [] };
+// Backend demonstration responses supplied with bbb23cf; kept byte-for-byte.
+const actualStats = require('./fixtures/stats-v1-sample.json');
+const actualFinish = require('./fixtures/stats-v1-finish-distribution.json');
+const fixedPartial = require('./fixtures/stats-v1-partial-cb9375e.json');
 async function until(predicate) {
   for (let i = 0; i < 80; i++) {
     if (predicate()) return;
@@ -84,6 +88,37 @@ test('suppressed cells have no width or zero, server percentages are not renorma
   assert.doesNotMatch(app.innerHTML, /100%|NaN|undefined/);
 });
 
+test('fixed backend partial suppression keeps visible bars but hides all raw summaries', async (t) => {
+  const { app } = mount(t, '#/stats/groups', { overall: fixedPartial });
+  await until(() => app.querySelector('.bar-row'));
+  assert.deepEqual([...app.querySelectorAll('.bar i')].map(e => e.style.width),
+    ['60%', '60%', '50%', '50%']);
+  assert.equal((app.textContent.match(/比例隐藏/g) || []).length, 4);
+  assert.doesNotMatch(app.textContent, /改变立场 \d+ 人|暂不判断 \d+ 人|null|undefined|NaN/);
+});
+
+test('fact verification belongs to each claim, including facts without a source', async (t) => {
+  const statuses = ['verified', 'pending', 'disputed', 'unverifiable', 'not_applicable', undefined];
+  const { app } = mount(t, '#/topic/demo', { respond: ({ url }) => {
+    if (url === '/api/topics/demo') return { body: { ...topic,
+      facts: statuses.map((verification, i) => ({ text: `演示事实 ${i}`, verification,
+        source_ids: i < 2 ? ['shared'] : [] })),
+      sources: [{ id: 'shared', title: '同一份来源', url: 'https://example.com/source', verified: true }],
+      opinions: [{ label: '演示持方', text: '演示观点' }],
+      hypotheses: [{ text: '演示假设', note: '演示依据' }],
+    } };
+  } });
+  await until(() => app.querySelector('.fact-item'));
+  const facts = [...app.querySelectorAll('.fact-item')];
+  assert.deepEqual(facts.map(e => e.querySelector('.claim-verification')?.textContent),
+    ['事实核验：已核验', '事实核验：待核实', '事实核验：有争议', '事实核验：不可核验', '事实核验：不适用', '事实核验：未标注']);
+  assert.equal(app.querySelectorAll('a.src-chip.src-ok').length, 0);
+  assert.ok(facts[0].querySelector('.claim-verification.src-ok'));
+  for (const a of app.querySelectorAll('.fact-item a')) assert.equal(a.textContent, '来源：同一份来源');
+  assert.match(app.textContent, /演示观点/);
+  assert.match(app.textContent, /演示假设/);
+});
+
 test('real zero stays 0%; absent cells stay hidden', async (t) => {
   const overall = { ...mixed, groups: { ...mixed.groups, final: { suppressed: false, cells: [
     { id: 'support', label: '支持', percent: 0, suppressed: false },
@@ -130,6 +165,52 @@ function session(state, rounds = 1) {
       { role: 'agent', state, content: '虚构澄清或条件问题', created_at: '2026-12-02T00:00:00Z' },
     ] };
 }
+test('backend stats-v1 response renders exact overall percentages and labels', async (t) => {
+  const { app } = mount(t, '#/stats/groups', { overall: actualStats.overall });
+  await until(() => app.querySelector('.bar-row'));
+  assert.deepEqual([...app.querySelectorAll('.bar i')].map(e => e.style.width),
+    ['50%', '50%', '0%', '50%', '50%', '0%', '33%', '67%']);
+  assert.match(app.textContent, /共 36 人完成判断/);
+  assert.match(app.textContent, /支持禁止/);
+  assert.match(app.textContent, /支持放开/);
+  assert.match(app.textContent, /改变立场 12 人/);
+  assert.doesNotMatch(app.textContent, /undefined|NaN|null/);
+});
+
+test('backend stats-v1 age response hides the small group and keeps visible cells', async (t) => {
+  const { app, doc } = mount(t, '#/stats/groups', { respond: ({ url }) => {
+    if (url.startsWith('/api/stats/topics/demo')) return { body: actualStats };
+  } });
+  await until(() => doc.querySelector('[data-group]'));
+  doc.querySelector('[data-group]').click();
+  await until(() => app.querySelector('tbody'));
+  const rows = [...app.querySelectorAll('tbody tr')];
+  assert.equal(rows.length, 3);
+  assert.deepEqual([...rows[0].querySelectorAll('td')].map(e => e.textContent.trim()),
+    ['18-22 岁', '14 人', '50%', '50%', '0%']);
+  assert.deepEqual([...rows[1].querySelectorAll('td')].map(e => e.textContent.trim()),
+    ['23-30 岁', '13 人', '46%', '54%', '0%']);
+  assert.match(rows[2].textContent, /31-45/);
+  assert.match(rows[2].textContent, /样本不足 10 暂不展示统计/);
+  assert.doesNotMatch(rows[2].textContent, /7 人|%|null|undefined|仅显示计数/);
+});
+
+test('backend finish distribution renders without topic options in the response', async (t) => {
+  const { doc, app } = mount(t, '#/session/demo', { session: session('rejudgment', 4), respond: ({ url }) => {
+    if (url.endsWith('/rejudgment')) return { body: {} };
+    if (url.endsWith('/finish')) return { body: { feedback: { distribution: actualFinish } } };
+  } });
+  await until(() => doc.querySelector('[data-key="undecided"]'));
+  doc.querySelector('[data-key="undecided"]').click();
+  doc.getElementById('btn-rejudge-final').click();
+  await until(() => app.querySelector('.bar-row'));
+  assert.deepEqual([...app.querySelectorAll('.bar i')].map(e => e.style.width),
+    ['49%', '51%', '0%', '49%', '51%', '0%', '32%', '68%']);
+  assert.match(app.textContent, /共 37 人完成判断/);
+  assert.match(app.textContent, /支持禁止/);
+  assert.doesNotMatch(app.textContent, /undefined|NaN|null/);
+});
+
 test('defer follows server states with dynamic rounds and neutral agent labels', async (t) => {
   for (const [state, rounds] of [['reason_clarification', 1], ['reason_clarification', 2], ['condition_change', 3], ['condition_change', 4]]) {
     const { app } = mount(t, '#/session/demo', { session: session(state, rounds) });

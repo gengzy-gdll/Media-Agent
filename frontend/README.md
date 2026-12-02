@@ -30,6 +30,8 @@
 
 判断会话按服务端 `state`、`rounds_used`、`max_rounds` 渲染；初始「暂不判断」提交 `stance=undecided`，不在客户端编排挑战顺序。
 
+阅读页使用后端由 claims 派生的 facts / opinions / hypotheses。事实核验标记读取 `facts[].verification`，无来源的事实也显示状态；来源链接只说明出处，不读取 `source.verified`，缺失核验状态显示「未标注」。管理员旧字段写入由后端转换为 claims。
+
 统计页、群体反馈和年龄分组共用抑制判断：小样本时不显示人数或分布；使用 `overall.groups.initial/final/changed.cells` 中服务端提供的 `percent`，整组或单格被抑制时显示「比例隐藏」，不画条形、不当作零、不重新归一化。顶层改判 / 暂不判断人数仅在对应格未被抑制且值有效时展示；尚无抑制契约的笃定度人数不另行展示。
 
 ## 回归测试
