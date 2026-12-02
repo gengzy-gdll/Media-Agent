@@ -1,139 +1,383 @@
 {
+  "schema_version": "1.0",
   "id": "course-ai",
   "title": "大学课程应禁止还是放开学生使用生成式 AI？",
   "domain": "daily",
   "summary": "期末作业季，同学普遍纠结：查资料、改语言、生成代码框架，哪些算合规？有的学校已出台硬性规定，多数课程却只有一句“禁止 AI 代写”。",
   "context": "期末作业季，多位同学在用 AI 辅助学习时遇到同一类困惑：用 AI 查资料、润色语言、生成代码框架、整理思路，哪些是合规的学习工具，哪些已经越过了学术诚信的边界？\n\n2024 年 11 月，复旦大学发布《关于在本科毕业论文（设计）中使用 AI 工具的规定（试行）》，提出“六个禁止”，例如禁止使用 AI 生成或改动原始数据、原创性或实验性结果图片等。此前已有多所高校出台类似规定。但日常课程作业大多由任课教师自行约定，边界与披露要求差异很大。\n\n讨论焦点：课程层面应该统一禁止，还是放开使用？边界应该由谁来定、如何可执行？",
-  "facts": [
-    {
-      "text": "2024 年 11 月，复旦大学发布《关于在本科毕业论文（设计）中使用 AI 工具的规定（试行）》，提出“六个禁止”，包括禁止用 AI 生成或改动原始数据以及原创性或实验性结果图片等。",
-      "source_ids": [
-        "s1",
-        "s2"
-      ]
-    },
-    {
-      "text": "在该规定之前，多所高校已出台大学生使用 AI 完成毕业论文的相关规定。",
-      "source_ids": [
-        "s3"
-      ]
-    }
-  ],
-  "opinions": [
-    {
-      "label": "禁止方",
-      "text": "基础能力训练不可替代；作业是能力训练场，允许 AI 会让学生跳过必要的思维过程。"
-    },
-    {
-      "label": "放开方",
-      "text": "真实工作环境已经是人机协作；课程应考“会指挥并校验 AI”的能力，而不是禁止它。"
-    },
-    {
-      "label": "过程视角",
-      "text": "问题不在“能不能用”，而在“如何留下思考的痕迹”：过程记录与披露比一刀切更重要。"
-    }
-  ],
-  "hypotheses": [
-    {
-      "text": "各课程对日常作业的 AI 使用约定差异很大，缺少统一指引。",
-      "note": "待核实：可通过本校课程调研佐证"
-    },
-    {
-      "text": "AI 使用披露的可执行性：学生在成绩竞争压力下是否如实披露。",
-      "note": "待核实：可通过匿名问卷或访谈收集"
-    }
-  ],
+  "judgment_prompt": "大学课程应该统一禁止学生使用生成式 AI，还是放开使用？请选择最接近你当前判断的一项。",
   "stakeholders": [
     {
-      "role": "学生",
+      "key": "students",
+      "label": "学生",
       "interest": "公平的评价、清晰可执行的规则、能力成长"
     },
     {
-      "role": "教师",
+      "key": "teachers",
+      "label": "教师",
       "interest": "可批改、可核验，避免评价失真"
     },
     {
-      "role": "学校教务",
+      "key": "academic_office",
+      "label": "学校教务",
       "interest": "规则一致性、学术声誉"
     },
     {
-      "role": "用人单位",
+      "key": "employers",
+      "label": "用人单位",
       "interest": "毕业生真实能力与协作素养的信号"
     }
   ],
   "options": [
     {
-      "key": "support",
-      "label": "支持禁止"
+      "id": "ban",
+      "label": "支持禁止",
+      "kind": "stance"
     },
     {
-      "key": "oppose",
-      "label": "支持放开"
+      "id": "allow",
+      "label": "支持放开",
+      "kind": "stance"
     }
   ],
-  "stance_opposites": {
-    "support": "oppose",
-    "oppose": "support"
-  },
-  "challenge_script": {
-    "clarification": [
-      "（降级模式：以下为预设澄清。）一个通用澄清点：你关心的核心是“能力训练”还是“评价公平”？它们在你的理由里是如何权衡的？",
-      "（降级模式）再澄清一点：你主张的规则希望由谁执行——教师逐条规定、学校统一政策，还是学生自律披露？"
-    ],
-    "counter": [
-      "禁止的界线在批改时往往不可见：无法核验的规则会激励自律还是试探？",
-      "放开常以“真实工作已是人机协作”为据。但如果课程评价本来就只考记忆和复述，放开是否只是在迁就一种过时的评价方式？",
-      "无论禁止还是放开，都依赖学生如实披露使用情况。在成绩竞争里，披露规则的可验证性有多强？"
-    ],
-    "condition": [
-      "条件变化：如果学校为每门课提供统一的“AI 使用披露表”——学生声明用了什么、用在哪一步，教师抽查真实性。这会改变你的立场吗？",
-      "换个方向：如果评估方式改为现场限时完成加口头答辩，作业阶段完全放开 AI。你的立场还成立吗？"
-    ],
-    "recap": [
-      "两侧最强理由：禁止方认为能力训练不可替代；放开方认为真实工作已是人机协作。分歧关键：课程到底在训练什么、评价什么。重新判断由你自己决定。"
-    ],
-    "debate": [
-      "先承认你的部分成立，再追问：你主张的规则，在成绩压力下会被如何规避？",
-      "你的论点依赖一个背景假设——规则可核验，或学生普遍自律。如果假设不成立呢？",
-      "注意“披露可执行性”在材料中仍是待核实项。在此之前，你的结论是否下得太快？",
-      "把你的主张推到极端：完全按你说的做，材料中的哪类利益相关者处境会变差？"
-    ]
-  },
+  "claims": [
+    {
+      "id": "fact-fudan-rule",
+      "kind": "fact",
+      "label": "复旦“六个禁止”",
+      "text": "2024 年 11 月，复旦大学发布《关于在本科毕业论文（设计）中使用 AI 工具的规定（试行）》，提出“六个禁止”，包括禁止用 AI 生成或改动原始数据、原创性或实验性结果图片，以及禁止直接使用 AI 生成论文正文等。",
+      "verification": "pending",
+      "is_key": true,
+      "source_refs": [
+        {
+          "source_id": "s1",
+          "locator": "正文“六个禁止”段落；校方回应“并非一刀切”段落"
+        },
+        {
+          "source_id": "s2",
+          "locator": "开头“11月28日，复旦大学发布……”及“六个禁止”列表"
+        }
+      ],
+      "verification_note": "已核对科学网与环球网报道全文；待人工审核人确认后置 verified。",
+      "check_level": "quote_checked"
+    },
+    {
+      "id": "fact-multi-school",
+      "kind": "fact",
+      "label": "多校已有规定",
+      "text": "在该规定之前，中国传媒大学、天津科技大学、福州大学等多所高校已出台大学生使用 AI 完成毕业论文（设计）的相关规范。",
+      "verification": "pending",
+      "is_key": false,
+      "source_refs": [
+        {
+          "source_id": "s2",
+          "locator": "文末“此前，一些高校也出台了……”段落"
+        }
+      ],
+      "verification_note": "已核对环球网报道全文；待人工审核人确认后置 verified。",
+      "check_level": "quote_checked"
+    },
+    {
+      "id": "view-ban",
+      "kind": "opinion",
+      "label": "禁止方",
+      "text": "基础能力训练不可替代；作业是能力训练场，允许 AI 会让学生跳过必要的思维过程。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "禁止方（假设情境中的任课教师）"
+    },
+    {
+      "id": "view-open",
+      "kind": "opinion",
+      "label": "放开方",
+      "text": "真实工作环境已经是人机协作；课程应考“会指挥并校验 AI”的能力，而不是禁止它。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "放开方（假设情境中的学生）"
+    },
+    {
+      "id": "view-process",
+      "kind": "opinion",
+      "label": "过程视角",
+      "text": "问题不在“能不能用”，而在“如何留下思考的痕迹”：过程记录与披露比一刀切更重要。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "过程视角（假设情境中的教务管理者）"
+    },
+    {
+      "id": "open-local-rules",
+      "kind": "assumption",
+      "label": "课程约定差异",
+      "text": "各课程对日常作业的 AI 使用约定差异很大，缺少统一指引。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "待通过本校课程调研佐证；当前为待检验判断。"
+    },
+    {
+      "id": "open-disclosure",
+      "kind": "assumption",
+      "label": "披露可执行性",
+      "text": "AI 使用披露的可执行性：学生在成绩竞争压力下是否如实披露，尚不清楚。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "可通过匿名问卷或访谈收集；当前无数据。"
+    }
+  ],
+  "challenge_groups": [
+    {
+      "group_key": "clarify-shared",
+      "stage": "clarification",
+      "sequence": 10,
+      "bridge": "先确认一下：",
+      "target_option_ids": [],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "能具体说说你支持这个判断的理由吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你做出这个判断时，最看重的依据是什么？请具体说一条——是能力训练、评价公平，还是执行成本？"
+        }
+      ]
+    },
+    {
+      "group_key": "clarify-defer",
+      "stage": "clarification",
+      "sequence": 20,
+      "bridge": "关于你还需要的信息：",
+      "target_option_ids": [
+        "undecided"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "有没有哪方面信息，你觉得自己还需要再了解？"
+        },
+        {
+          "intensity": 2,
+          "text": "哪一条信息如果得到确认，最可能改变你的暂不判断？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-ban-enforce",
+      "stage": "counter_argument",
+      "sequence": 10,
+      "bridge": "关于禁止的执行边界：",
+      "target_option_ids": [
+        "ban"
+      ],
+      "claim_ids": [
+        "open-local-rules",
+        "view-ban"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果禁令很难被检查，你觉得它会带来什么后果？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果课程层面无法核验学生是否使用 AI，禁令会不会把守规矩的学生置于不利、却让试探者获益？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-ban-capacity",
+      "stage": "counter_argument",
+      "sequence": 20,
+      "bridge": "关于禁止的代价：",
+      "target_option_ids": [
+        "ban"
+      ],
+      "claim_ids": [
+        "view-ban",
+        "open-disclosure"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果完全禁止会让学生缺少一种未来工作常用的能力，你会怎么权衡？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果禁止 AI 让学生失去练习“指挥并校验 AI”的机会，而真实工作已经需要这种能力，你仍然支持禁止吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-allow-assessment",
+      "stage": "counter_argument",
+      "sequence": 30,
+      "bridge": "关于评价方式：",
+      "target_option_ids": [
+        "allow"
+      ],
+      "claim_ids": [
+        "view-open",
+        "open-disclosure"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果放开后作业更难反映学生真实能力，你会怎么考虑？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果课程评价本来就只考记忆和复述，放开 AI 是否只是在迁就一种过时的评价方式，而不是提升学习？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-allow-disclosure",
+      "stage": "counter_argument",
+      "sequence": 40,
+      "bridge": "关于披露的可执行性：",
+      "target_option_ids": [
+        "allow"
+      ],
+      "claim_ids": [
+        "open-disclosure",
+        "view-process"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果披露规则很难执行，你觉得放开还站得住吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果学生并不如实披露 AI 使用情况，而教师又难以核验，放开后的“过程记录”会不会形同虚设？"
+        }
+      ]
+    },
+    {
+      "group_key": "condition-disclosure",
+      "stage": "condition_change",
+      "sequence": 10,
+      "bridge": "如果学校提供统一的披露表：",
+      "target_option_ids": [],
+      "claim_ids": [
+        "open-disclosure",
+        "view-process"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果有一个简单的方式记录 AI 使用情况，你会怎么考虑？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果学校为每门课提供统一的 AI 使用披露表，教师抽查真实性，这会改变你的选择吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "condition-assessment",
+      "stage": "condition_change",
+      "sequence": 20,
+      "bridge": "如果评价方式改成现场答辩：",
+      "target_option_ids": [],
+      "claim_ids": [
+        "view-open",
+        "view-ban"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果最终评价更看重现场表现，你会改变对 AI 使用的看法吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果评估改为现场限时完成加口头答辩，作业阶段完全放开 AI，你的选择还成立吗？"
+        }
+      ]
+    }
+  ],
+  "consideration_dimensions": [
+    {
+      "key": "learning",
+      "label": "能力训练",
+      "description": "课程作业是否仍在训练学生必要的思维与表达能力。"
+    },
+    {
+      "key": "assessment",
+      "label": "评价有效性",
+      "description": "作业能否真实反映学生能力，AI 使用是否让评价失真。"
+    },
+    {
+      "key": "enforceability",
+      "label": "可执行性",
+      "description": "禁令或披露规则能否被教师核验、成本多高。"
+    },
+    {
+      "key": "equity",
+      "label": "公平",
+      "description": "守规矩的学生是否吃亏，资源不同的学生是否受影响。"
+    },
+    {
+      "key": "ai_literacy",
+      "label": "AI 素养",
+      "description": "学生是否会指挥、校验、披露 AI 使用，而不是依赖或回避。"
+    }
+  ],
+  "feedback_note": "反馈只检查是否讨论能力训练、评价有效性、可执行性、公平与 AI 素养，不评价禁止/放开的立场对错。",
+  "related_reading": [
+    {
+      "source_id": "s1",
+      "note": "回看“六个禁止”与校方“并非一刀切”的解释。",
+      "priority": 1
+    },
+    {
+      "source_id": "s2",
+      "note": "看多所高校此前已有规定的背景。",
+      "priority": 2
+    }
+  ],
   "related_topic_ids": [
     "scholarship-ai",
     "ai-proof"
   ],
-  "status": "published",
-  "version": 3,
-  "reviewer": "演示数据：按 docs/ETHICS.md 内容可靠性清单自查（非正式人工审核记录）",
-  "review_note": "v2：立场简化为禁止/放开两项；三条事实来源均已核验。",
+  "status": "draft",
+  "version": 4,
+  "reviewer": "",
+  "review_note": "v4：按契约 v0 升级为 claims/challenge_groups/judgment_prompt；事实核验为 pending，待人工审核人确认后置 verified 再发布。",
   "sources": [
     {
       "id": "s1",
-      "title": "复旦大学关于在本科毕业论文（设计）中使用 AI 工具的规定（试行）（全文转载页）",
-      "url": "https://fit.fudan.edu.cn/Data/View/5005",
-      "source_type": "official",
-      "verified": true,
-      "checked_at": "2026-11-21",
-      "note": "复旦大学继续教育学院网站转载全文"
+      "title": "复旦大学回应“最严 AI 新规”争议（科学网，2024-12-07）",
+      "url": "https://news.sciencenet.cn/htmlnews/2024/12/535408.shtm",
+      "publisher": "科学网（转载文汇报）",
+      "source_type": "news",
+      "published_at": "2024-12-07",
+      "checked_at": "2026-12-02",
+      "language": "zh-CN"
     },
     {
       "id": "s2",
-      "title": "复旦大学回应“最严 AI 新规”争议（科学网新闻，2024-12）",
-      "url": "https://news.sciencenet.cn/htmlnews/2024/12/535408.shtm",
-      "source_type": "news",
-      "verified": true,
-      "checked_at": "2026-11-21",
-      "note": "含“六个禁止”要点"
-    },
-    {
-      "id": "s3",
-      "title": "复旦发文规范毕业论文 AI 使用（环球网，2024-11）",
+      "title": "复旦发文规范毕业论文 AI 使用（环球网/九派新闻，2024-11-29）",
       "url": "https://hqtime.huanqiu.com/article/4KRtrq9dVPX",
+      "publisher": "环球网",
       "source_type": "news",
-      "verified": true,
-      "checked_at": "2026-11-21",
-      "note": "提及此前多校已出台类似规定"
+      "published_at": "2024-11-29",
+      "checked_at": "2026-12-02",
+      "language": "zh-CN"
     }
   ]
 }
