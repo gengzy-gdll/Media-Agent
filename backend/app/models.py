@@ -1,8 +1,8 @@
 """数据模型（v2：账户体系 + 两立场 + 笃定度 + 通知）。
 
-隐私设计（docs/ETHICS.md，v2 起按用户新决策调整）：
-- 数据权限【默认开放】，用于生成统计、周报与画像；用户可在“我的-设置”中随时关闭，
-  关闭即删除对应数据；另有无条件删除全部记录的入口。
+隐私设计（docs/ETHICS.md，v3 起按用户新决策调整）：
+- 数据权限【默认关闭】，用户点进对应页面时分别同意开启（历史 / 统计 / 周报）；
+  可随时关闭，关闭即删除对应数据；另有无条件删除全部记录的入口。
 - 辩论消息仅在所有人类参与方都保留历史授权时保存。
 - 年龄段为可选字段，分组统计仅在样本达标时展示。
 """
@@ -60,14 +60,14 @@ class AuthToken(Base):
 
 
 class Consent(Base):
-    """数据权限（默认开放，可关闭；关闭即清理对应数据）。"""
+    """数据权限（默认关闭，按页面分别同意开启；关闭即清理对应数据）。"""
 
     __tablename__ = "consents"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    allow_history: Mapped[bool] = mapped_column(Boolean, default=True)
-    allow_weekly: Mapped[bool] = mapped_column(Boolean, default=True)
-    allow_stats: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_history: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_weekly: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_stats: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 

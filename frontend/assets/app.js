@@ -75,6 +75,27 @@
     };
   }
 
+  // 按页面分别同意：进入对应板块时，若该数据权限未开启则询问一次
+  function ensureConsent(item, title, text) {
+    return API.settings().then((s) => {
+      if (s[item]) return true;
+      return new Promise((resolve) => {
+        const mask = modal(`
+          <h3 style="margin:0 0 10px">${esc(title)}</h3>
+          <p class="muted" style="margin:0 0 20px">${esc(text)}</p>
+          <div style="display:flex;gap:10px;justify-content:flex-end">
+            <button class="btn btn-ghost" data-x="cancel">暂不开启</button>
+            <button class="btn btn-primary" data-x="ok">同意开启</button>
+          </div>`);
+        mask.querySelector('[data-x="cancel"]').onclick = () => { mask.remove(); resolve(false); };
+        mask.querySelector('[data-x="ok"]').onclick = async () => {
+          try { await API.patchSettings({ [item]: true }); mask.remove(); toast("已开启", "ok"); resolve(true); }
+          catch (e) { handleErr(e); resolve(false); }
+        };
+      });
+    });
+  }
+
   function fmtTime(iso) {
     if (!iso) return "";
     // SQLite may return UTC timestamps without a timezone suffix.
@@ -1177,6 +1198,18 @@
         </div>`;
       return;
     }
+
+    // 点进对应板块时，分别询问开启该数据权限（默认关闭）
+    const CONSENT_BY_SUB = {
+      weekly: { item: "allow_weekly", title: "开启周报统计？", text: "开启后，系统会为你汇总本周完成的判断与辩论，生成个人周报。可随时在「我的-设置」关闭。" },
+      groups: { item: "allow_stats", title: "开启匿名统计？", text: "开启后，你的判断会以匿名方式计入群体分布统计。样本不足 10 时不展示百分比，避免反推个体。" },
+      sessions: { item: "allow_history", title: "保存判断历史？", text: "开启后，会保存你的判断会话与对话文本，供你回看。可随时在「我的-设置」关闭并清除。" },
+      debates: { item: "allow_history", title: "保存辩论历史？", text: "开启后，会保存你的辩论记录与发言，供你回看。可随时在「我的-设置」关闭并清除。" },
+    };
+    if (CONSENT_BY_SUB[sub]) {
+      await ensureConsent(CONSENT_BY_SUB[sub].item, CONSENT_BY_SUB[sub].title, CONSENT_BY_SUB[sub].text);
+    }
+
     const [mine, topics] = await Promise.all([API.myStats(), API.topics()]);
     const p = mine.profile;
     const pctText = (v) => v == null ? "—" : `${Math.round(v * 100)}%`;
@@ -1444,8 +1477,12 @@
 
     const privacyBody = `
       <div class="card">
-        <div class="switch-row"><div class="info"><b>加入群体画像与个人分析</b><p>允许你的判断与观点以匿名方式加入群体画像，并在本地为你生成个人统计与分析。</p></div>
-          <label class="switch"><input type="checkbox" id="sw-contribute" ${settings.contribute ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>保存历史记录</b><p>允许保存你的判断会话与对话文本，可在「数据统计」回看。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-history" ${settings.allow_history ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>加入匿名统计</b><p>允许你的判断（匿名）计入群体统计，样本不足时不展示百分比。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-stats" ${settings.allow_stats ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>生成个人周报</b><p>允许为你生成个人统计与周报。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-weekly" ${settings.allow_weekly ? "checked" : ""} /><span class="track"></span></label></div>
         <div class="switch-row"><div class="info"><b>辩论匹配成功</b><p>真人对手就座时提醒我</p></div>
           <label class="switch"><input type="checkbox" id="sw-match" ${settings.notify_match ? "checked" : ""} /><span class="track"></span></label></div>
         <div class="switch-row"><div class="info"><b>轮到我发言</b><p>人人辩论中对方发言后提醒我</p></div>
@@ -1537,7 +1574,9 @@
         } catch (e) { handleErr(e); el.checked = !el.checked; }
       };
     };
-    bindSetting("sw-contribute", (v) => ({ contribute: v }));
+    bindSetting("sw-history", (v) => ({ allow_history: v }));
+    bindSetting("sw-stats", (v) => ({ allow_stats: v }));
+    bindSetting("sw-weekly", (v) => ({ allow_weekly: v }));
     bindSetting("sw-match", (v) => ({ notify_match: v }));
     bindSetting("sw-turn", (v) => ({ notify_turn: v }));
     bindSetting("sw-topic", (v) => ({ notify_topic: v }));

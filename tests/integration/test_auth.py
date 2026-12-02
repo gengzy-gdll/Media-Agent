@@ -94,15 +94,19 @@ class TestProfileAndSettings:
         bad = client.patch("/api/me/profile", json={"age_group": "99+"}, headers=u["headers"])
         assert bad.status_code == 422
 
-    def test_settings_default_open(self, client):
+    def test_settings_default_closed(self, client):
         u = register_user(client)
         r = client.get("/api/me/settings", headers=u["headers"])
         body = r.json()
-        assert body["contribute"] is True
+        assert body["allow_history"] is False
+        assert body["allow_stats"] is False
+        assert body["allow_weekly"] is False
 
     def test_close_settings_purges(self, client, seeded_topics):
         u = register_user(client)
         topic_id = next(iter(seeded_topics.keys()))
+        # 先开启历史与统计授权（模拟用户点进页面同意）
+        client.patch("/api/me/settings", json={"allow_history": True, "allow_stats": True}, headers=u["headers"])
         sid = client.post("/api/sessions", json={"topic_id": topic_id}, headers=u["headers"]).json()["id"]
         client.post(
             f"/api/sessions/{sid}/judgment", json={"stance": "support", "reason": "效率优先"},
@@ -110,13 +114,14 @@ class TestProfileAndSettings:
         )
         f = client.post(f"/api/sessions/{sid}/finish", headers=u["headers"])
         assert f.json()["retention"]["history_saved"] is True
-        # 单条权限关闭 → 文本与判断记录立即清理，不再计入群体统计
-        r = client.patch("/api/me/settings", json={"contribute": False}, headers=u["headers"])
+        # 关闭历史与统计 → 文本与判断记录立即清理，不再计入群体统计
+        r = client.patch("/api/me/settings", json={"allow_history": False, "allow_stats": False}, headers=u["headers"])
         assert r.status_code == 200
-        assert r.json()["settings"]["contribute"] is False
+        assert r.json()["settings"]["allow_history"] is False
+        assert r.json()["settings"]["allow_stats"] is False
         assert r.json()["purged"]["messages"] >= 1
         assert r.json()["purged"]["sessions"] == 1
-        # 未开启数据权限时观点墙分享被程序拒绝
+        # 未开启统计授权时观点墙分享被程序拒绝
         r2 = client.post(
             f"/api/topics/{topic_id}/opinions", json={"content": "我的观点"},
             headers=u["headers"],

@@ -20,7 +20,7 @@ def make_user(db, age_group: str = "") -> User:
     )
     db.add(u)
     db.flush()
-    db.add(Consent(user_id=u.id))  # 默认全开
+    db.add(Consent(user_id=u.id, allow_history=True, allow_weekly=True, allow_stats=True))  # 已同意全部权限的用户
     db.commit()
     return u
 
@@ -54,14 +54,16 @@ def topic_id(db, seeded_topics):
 
 
 class TestRetention:
-    def test_default_open_keeps_everything(self, client, db, topic_id):
-        """v2：数据权限默认开放——完成后文本与立场都保留。"""
+    def test_default_closed_not_counted(self, client, db, topic_id):
+        """v3：数据权限默认关闭——未同意时判断不计入群体统计。"""
         u = make_user(db)
+        c = db.get(Consent, u.id)
+        c.allow_history = False
+        c.allow_stats = False
+        c.allow_weekly = False
+        db.commit()
         s = make_finished_session(db, u, topic_id)
-        row = db.query(Message).filter(Message.session_id == s.id).count()
-        assert row == 2
-        dist = aggregates.topic_distribution(db, topic_id)
-        assert dist["overall"]["n"] >= 1
+        assert s.id not in aggregates.consented_session_ids(db)
 
     def test_close_settings_purges_progressively(self, client, db, topic_id):
         u = make_user(db)

@@ -41,8 +41,8 @@ def _get_own_session(db: DBSession, session_id: str, user: User) -> SessionRecor
 def _consents(db: DBSession, user_id: int) -> Consent:
     row = db.get(Consent, user_id)
     if row is None:
-        # 数据权限默认开放（注册时已创建，缺行时兜底）
-        row = Consent(user_id=user_id, allow_history=True, allow_weekly=True, allow_stats=True)
+        # 数据权限默认关闭（注册时已创建，缺行时兜底）
+        row = Consent(user_id=user_id, allow_history=False, allow_weekly=False, allow_stats=False)
         db.add(row)
         db.flush()
     return row

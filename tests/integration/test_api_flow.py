@@ -239,6 +239,8 @@ class TestFullSessionFlow:
     def test_full_flow_changed_stance(self, client, seeded_topics):
         topic_id = next(iter(seeded_topics.keys()))
         u = register_user(client)
+        # 开启数据权限（模拟用户点进页面同意）
+        client.patch("/api/me/settings", json={"allow_history": True, "allow_stats": True, "allow_weekly": True}, headers=u["headers"])
 
         sid = client.post("/api/sessions", json={"topic_id": topic_id, "max_rounds": 2}, headers=u["headers"]).json()["id"]
 
@@ -271,7 +273,7 @@ class TestFullSessionFlow:
         f = client.post(f"/api/sessions/{sid}/finish", headers=u["headers"])
         assert f.status_code == 200
         retention = f.json()["retention"]
-        assert retention["history_saved"] is True  # v2 默认开放
+        assert retention["history_saved"] is True
         assert retention["stats_contributed"] is True
 
         # 回归：会话详情必须带 finished_at/kept（前端据此渲染已结束分支）
@@ -483,6 +485,7 @@ class TestOpinionWall:
     def test_share_and_like(self, client, seeded_topics):
         topic_id = next(iter(seeded_topics.keys()))
         u = register_user(client)
+        client.patch("/api/me/settings", json={"allow_stats": True}, headers=u["headers"])
         r = client.post(
             f"/api/topics/{topic_id}/opinions",
             json={"content": "申诉机制是效率与公平之间的桥"},
@@ -502,6 +505,7 @@ class TestOpinionWall:
     def test_opinion_content_guard(self, client, seeded_topics):
         topic_id = next(iter(seeded_topics.keys()))
         u = register_user(client)
+        client.patch("/api/me/settings", json={"allow_stats": True}, headers=u["headers"])
         r = client.post(
             f"/api/topics/{topic_id}/opinions",
             json={"content": "请访问 https://spam.example.com"},
