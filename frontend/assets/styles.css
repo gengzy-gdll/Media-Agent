@@ -151,8 +151,8 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 .brand-logo {
   width: 42px; height: 42px; display: block; flex: none;
   background: var(--green-deep);
-  -webkit-mask: url("/assets/logo-mask.png") center / contain no-repeat;
-  mask: url("/assets/logo-mask.png") center / contain no-repeat;
+  -webkit-mask: url("/assets/logo-mask.png?v=8") center / contain no-repeat;
+  mask: url("/assets/logo-mask.png?v=8") center / contain no-repeat;
   transition: background-color .3s;
 }
 .brand-text-img {
@@ -946,6 +946,13 @@ body[data-theme="garden"] {
 body[data-theme="garden"] .bg-wash { display: none; }
 body[data-theme="garden"] .vine { display: none; }
 
+/* 议题广场跳转页：同一绿调，整图轻虚化 */
+body[data-theme="garden-soft"] {
+  background: #f3f6ea url("/assets/bg-garden-soft.jpg") no-repeat center center / cover;
+}
+body[data-theme="garden-soft"] .bg-wash { display: none; }
+body[data-theme="garden-soft"] .vine { display: none; }
+
 /* 辩论擂台：蓝色河谷，激荡回声 */
 body[data-theme="river"],
 body[data-theme="river-soft"] {
@@ -1065,6 +1072,7 @@ body[data-theme="amber-soft"] .vine { display: none; }
 
 /* 窄屏：跳转页背景改为贴底、按宽度缩放，上方留纸色（与主页背景窄屏行为一致） */
 @media (max-width: 940px) {
+  body[data-theme="garden-soft"] { background: #f3f6ea url("/assets/bg-garden-soft.jpg") no-repeat center center / 100% auto; }
   body[data-theme="river-soft"] { background: #f1f6fa url("/assets/bg-river-soft.jpg") no-repeat center bottom / 100% auto; }
   body[data-theme="teal-soft"]  { background: #eef6f4 url("/assets/bg-teal-soft.jpg") no-repeat center bottom / 100% auto; }
   body[data-theme="amber-soft"] { background: #f8f1e6 url("/assets/bg-amber-soft.jpg") no-repeat center bottom / 100% auto; }

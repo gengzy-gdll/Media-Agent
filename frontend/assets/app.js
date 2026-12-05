@@ -199,9 +199,10 @@
     window.scrollTo(0, 0);
   }
 
-  /* 主页用氛围感主背景，跳转子页用轻柔留白背景（*-soft）；
-     topic/session 是议题广场的跳转页，沿用默认枝叶图背景 */
+  /* 主页用氛围感主背景，跳转子页用轻柔虚化的 *-soft 背景；
+     topic/session 是议题广场的跳转页 */
   function themeFor(base, sub) {
+    if (base === "topic" || base === "session") return "garden-soft";
     if (base === "debate") return "river-soft";
     if (base === "debates") return "river";
     if (base === "stats") return sub ? "teal-soft" : "teal";

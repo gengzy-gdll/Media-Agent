@@ -37,10 +37,33 @@ def white_balance(im: Image.Image, paper):
     return Image.fromarray((a * gain).clip(0, 255).astype(np.uint8))
 
 
-def run(src, dst, paper, y0, align, blend, top):
+def run(src, dst, paper, y0, align, blend, top, mode="corner", blur=0.0):
     im = Image.open(src).convert("RGB")
     w, h = im.size
-    im = im.crop((0, 0, w, int(h * 0.915)))                 # 裁水印
+    if mode == "full":
+        # 整图铺满画布：按宽度缩放，高度居中裁；不把画眼压到一角
+        s = W / w
+        im = im.resize((W, round(h * s)), Image.LANCZOS)
+        if im.size[1] < H:
+            c = Image.new("RGB", (W, H), paper); c.paste(im, (0, (H - im.size[1]) // 2)); im = c
+        else:
+            oy = (im.size[1] - H) // 2; im = im.crop((0, oy, W, oy + H))
+        crop = white_balance(im, paper)
+        if blur > 0:
+            from PIL import ImageFilter
+            crop = crop.filter(ImageFilter.GaussianBlur(blur))
+        crop = ImageEnhance.Color(crop).enhance(0.9)
+        crop = ImageEnhance.Contrast(crop).enhance(0.85)
+        crop = Image.blend(crop, Image.new("RGB", crop.size, paper), blend)
+        arr = np.asarray(crop).astype(np.float32)
+        yy = np.arange(H)[:, None, None]
+        a = 1 - top * (1 - smooth(0, 420, yy))
+        arr = arr * a + np.array(paper, dtype=np.float32) * (1 - a)
+        os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
+        Image.fromarray(arr.clip(0, 255).astype(np.uint8)).save(dst, quality=86, optimize=True)
+        print(f"{dst}: {W}x{H}  mode=full  blur={blur}  blend={blend}")
+        return
+    im = im.crop((0, 0, w, int(h * 0.915)))                 # 裁水印（新接口无水印时为无害裁切）
     w, h = im.size
     crop = im.crop((0, int(h * y0), w, h))
     s = H / crop.size[1]
@@ -86,9 +109,12 @@ def main():
     ap.add_argument("--align", choices=["right", "center"], default="center")
     ap.add_argument("--blend", type=float, default=0.26, help="向纸色混合比例")
     ap.add_argument("--top", type=float, default=0.58, help="顶部渐变强度")
+    ap.add_argument("--mode", choices=["corner", "full"], default="corner",
+                    help="corner=画眼贴一角；full=整图铺满 + 轻虚化（跳转页不与内容争抢）")
+    ap.add_argument("--blur", type=float, default=2.2, help="mode=full 时的高斯虚化半径")
     a = ap.parse_args()
     paper = tuple(int(v) for v in a.paper.split(","))
-    run(a.src, a.dst, paper, a.y0, a.align, a.blend, a.top)
+    run(a.src, a.dst, paper, a.y0, a.align, a.blend, a.top, mode=a.mode, blur=a.blur)
 
 
 if __name__ == "__main__":
