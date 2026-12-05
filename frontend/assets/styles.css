@@ -978,7 +978,7 @@ body[data-theme="river"] {
   background: #f1f6fa url("/assets/bg-river.jpg") no-repeat bottom center / 100% auto;
 }
 body[data-theme="river-soft"] {
-  background: #f1f6fa url("/assets/bg-river-soft.jpg") no-repeat top center / 100% auto;
+  background: #f1f6fa url("/assets/bg-river-soft.jpg") no-repeat center bottom / cover;
 }
 body[data-theme="river"] .bg-wash,
 body[data-theme="river-soft"] .bg-wash,
@@ -1017,7 +1017,7 @@ body[data-theme="teal"] {
   background: #eef6f4 url("/assets/bg-teal.jpg") no-repeat bottom center / 100% auto;
 }
 body[data-theme="teal-soft"] {
-  background: #eef6f4 url("/assets/bg-teal-soft.jpg") no-repeat top center / 100% auto;
+  background: #eef6f4 url("/assets/bg-teal-soft.jpg") no-repeat center bottom / cover;
 }
 body[data-theme="teal"] .bg-wash,
 body[data-theme="teal-soft"] .bg-wash,
@@ -1056,9 +1056,16 @@ body[data-theme="amber"] {
   background: #f8f1e6 url("/assets/bg-amber.jpg") no-repeat bottom right / 100% auto;
 }
 body[data-theme="amber-soft"] {
-  background: #f8f1e6 url("/assets/bg-amber-soft.jpg") no-repeat top center / 100% auto;
+  background: #f8f1e6 url("/assets/bg-amber-soft.jpg") no-repeat center bottom / cover;
 }
 body[data-theme="amber"] .bg-wash,
 body[data-theme="amber-soft"] .bg-wash,
 body[data-theme="amber"] .vine,
 body[data-theme="amber-soft"] .vine { display: none; }
+
+/* 窄屏：跳转页背景改为贴底、按宽度缩放，上方留纸色（与主页背景窄屏行为一致） */
+@media (max-width: 940px) {
+  body[data-theme="river-soft"] { background: #f1f6fa url("/assets/bg-river-soft.jpg") no-repeat center bottom / 100% auto; }
+  body[data-theme="teal-soft"]  { background: #eef6f4 url("/assets/bg-teal-soft.jpg") no-repeat center bottom / 100% auto; }
+  body[data-theme="amber-soft"] { background: #f8f1e6 url("/assets/bg-amber-soft.jpg") no-repeat center bottom / 100% auto; }
+}
