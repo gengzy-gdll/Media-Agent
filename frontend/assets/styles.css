@@ -7,7 +7,8 @@
   /* 纸与墨 */
   --paper: #f7faf1;
   --paper-2: #eff4e6;
-  --card: rgba(255, 255, 255, 0.93);
+  --card-alpha: 0.96;
+  --card: rgba(255, 255, 255, var(--card-alpha));
   --card-solid: #fffefb;
   --line: #dde8d2;
   --line-strong: #b3cba1;
@@ -289,7 +290,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 
 /* ---------- 折叠块 ---------- */
 .fold {
-  background: rgba(255, 255, 255, var(--card));
+  background: rgba(255, 255, 255, var(--card-alpha));
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0 22px;
@@ -337,7 +338,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 .jump-item {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 16px 18px;
-  background: rgba(255, 255, 255, var(--card));
+  background: rgba(255, 255, 255, var(--card-alpha));
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-soft);
@@ -656,7 +657,17 @@ label.field span { display: block; font-size: 12.5px; color: var(--text-dim); ma
   margin: 16px 0 4px;
 }
 .prose { color: var(--text); font-size: 14.5px; white-space: pre-wrap; }
-.layer { margin-top: 26px; }
+.layer { display: none; margin-top: 18px; padding: 22px 24px 24px;
+  background: var(--card-solid); border: 1px solid var(--line); border-radius: 22px 16px 20px 18px;
+  box-shadow: var(--shadow-soft); }
+.layer.active { display: block; }
+.sec-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; padding: 6px;
+  background: rgba(255, 255, 255, 0.78); border: 1px solid var(--line); border-radius: 999px; width: fit-content; max-width: 100%; }
+.sec-tab { border: none; background: transparent; padding: 7px 14px; border-radius: 999px; font-size: 13.5px;
+  color: var(--text-dim); cursor: pointer; font-family: inherit; transition: background .2s, color .2s; }
+.sec-tab:hover { color: var(--green-deep); background: rgba(255, 255, 255, 0.7); }
+.sec-tab.active { background: var(--green-deep); color: #fffefb; }
+@media (max-width: 940px) { .layer { padding: 16px 14px 18px; } .sec-tabs { width: 100%; border-radius: 18px; } .sec-tab { flex: 1 1 auto; padding: 7px 10px; } }
 .layer-tag {
   display: inline-flex;
   align-items: center;

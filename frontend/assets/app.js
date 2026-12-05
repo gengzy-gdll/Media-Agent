@@ -261,13 +261,22 @@
         <div class="read-head">
           <h1>${esc(t.title)}</h1>
         </div>
+        <div class="sec-tabs" id="sec-tabs" role="tablist">
+          <button class="sec-tab active" data-sec="context">背景</button>
+          <button class="sec-tab" data-sec="facts">事实</button>
+          <button class="sec-tab" data-sec="opinions">观点</button>
+          ${(t.hypotheses || []).length ? '<button class="sec-tab" data-sec="hypotheses">待核实</button>' : ""}
+          ${(t.stakeholders || []).length ? '<button class="sec-tab" data-sec="stakeholders">相关方</button>' : ""}
+          <button class="sec-tab" data-sec="stance">立场</button>
+          <button class="sec-tab" data-sec="wall">观点墙</button>
+        </div>
 
-        <div class="layer">
+        <div class="layer active" data-sec="context">
           <div class="layer-tag">情境与背景</div>
           <div class="prose">${esc(t.context)}</div>
         </div>
 
-        <div class="layer">
+        <div class="layer" data-sec="facts">
           <div class="layer-tag">可核实的事实</div>
           ${(t.facts || []).map((f, i) => {
             const srcs = (f.source_ids || [])
@@ -282,28 +291,28 @@
           }).join("")}
         </div>
 
-        <div class="layer">
+        <div class="layer" data-sec="opinions">
           <div class="layer-tag">不同观点</div>
           ${(t.opinions || []).map((o) => `
             <div class="voice-card"><b>${esc(o.label)}</b><p>${esc(o.text)}</p></div>`).join("")}
         </div>
 
         ${(t.hypotheses || []).length ? `
-        <div class="layer">
+        <div class="layer" data-sec="hypotheses">
           <div class="layer-tag">尚待核实的问题</div>
           ${(t.hypotheses || []).map((h) => `
             <div class="hypo-item">${esc(h.text)}<div class="note">※ ${esc(h.note || "待核实")}</div></div>`).join("")}
         </div>` : ""}
 
         ${(t.stakeholders || []).length ? `
-        <div class="layer">
+        <div class="layer" data-sec="stakeholders">
           <div class="layer-tag">利益相关方</div>
           <table class="stake-table">
             ${(t.stakeholders || []).map((s) => `<tr><td>${esc(s.role)}</td><td>${esc(s.interest)}</td></tr>`).join("")}
           </table>
         </div>` : ""}
 
-        <div class="layer">
+        <div class="layer" data-sec="stance">
           <div class="layer-tag">选择你的立场</div>
           <p class="muted">请选择一项立场并填写理由。</p>
           <div class="stance-stage" id="stance-stage">${stanceStageHtml(t)}</div>
@@ -324,7 +333,7 @@
           </div>
         </div>
 
-        <div class="layer">
+        <div class="layer" data-sec="wall">
           <div class="layer-tag">观点墙</div>
           <p class="muted">分享与该议题相关的观点（200 字内）。展示昵称，不展示账号。</p>
           <div id="wall-list">
@@ -337,6 +346,15 @@
           </div>` : `<p class="faint" style="margin-top:10px">登录后可以分享观点。</p>`}
         </div>
       </div>`;
+
+    // 分节切换：一次只显示一节
+    const showSec = (key) => {
+      document.querySelectorAll("#sec-tabs .sec-tab").forEach((b) => b.classList.toggle("active", b.dataset.sec === key));
+      document.querySelectorAll(".read-wrap .layer").forEach((l) => l.classList.toggle("active", l.dataset.sec === key));
+      window.scrollTo(0, 0);
+    };
+    document.querySelectorAll("#sec-tabs .sec-tab").forEach((b) => { b.onclick = () => showSec(b.dataset.sec); });
+    showSec("context");
 
     // 立场选择
     let picked = "";
