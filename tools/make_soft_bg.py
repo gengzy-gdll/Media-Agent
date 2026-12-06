@@ -41,13 +41,11 @@ def run(src, dst, paper, y0, align, blend, top, mode="corner", blur=0.0):
     im = Image.open(src).convert("RGB")
     w, h = im.size
     if mode == "full":
-        # 整图铺满画布：按宽度缩放，高度居中裁；不把画眼压到一角
-        s = W / w
-        im = im.resize((W, round(h * s)), Image.LANCZOS)
-        if im.size[1] < H:
-            c = Image.new("RGB", (W, H), paper); c.paste(im, (0, (H - im.size[1]) // 2)); im = c
-        else:
-            oy = (im.size[1] - H) // 2; im = im.crop((0, oy, W, oy + H))
+        # 整图铺满画布，不留补边：哪个方向不够就按它撑满、另一方向居中裁
+        s = max(W / w, H / h)
+        im = im.resize((round(w * s), round(h * s)), Image.LANCZOS)
+        ox = (im.size[0] - W) // 2; oy = (im.size[1] - H) // 2
+        im = im.crop((ox, oy, ox + W, oy + H))
         crop = white_balance(im, paper)
         if blur > 0:
             from PIL import ImageFilter

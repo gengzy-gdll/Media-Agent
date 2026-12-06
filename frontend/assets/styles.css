@@ -290,7 +290,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 
 /* ---------- 折叠块 ---------- */
 .fold {
-  background: rgba(255, 255, 255, var(--card-alpha));
+  background: rgba(255, 255, 255, 0.28);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0 22px;
@@ -338,7 +338,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; letter-spacing: 0.
 .jump-item {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 16px 18px;
-  background: rgba(255, 255, 255, var(--card-alpha));
+  background: rgba(255, 255, 255, 0.28);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-soft);
@@ -956,6 +956,14 @@ body[data-theme="garden"] {
 }
 body[data-theme="garden"] .bg-wash { display: none; }
 body[data-theme="garden"] .vine { display: none; }
+
+/* 数据统计 / 我的：卡片统一通透，背景从卡片间透出 */
+body[data-theme="teal"] .card, body[data-theme="teal"] .tile, body[data-theme="teal"] .history-item,
+body[data-theme="teal-soft"] .card, body[data-theme="teal-soft"] .tile, body[data-theme="teal-soft"] .history-item,
+body[data-theme="amber"] .card, body[data-theme="amber"] .tile, body[data-theme="amber"] .history-item,
+body[data-theme="amber-soft"] .card, body[data-theme="amber-soft"] .tile, body[data-theme="amber-soft"] .history-item {
+  background: rgba(255, 255, 255, 0.28);
+}
 
 /* 议题广场跳转页：同一绿调，整图轻虚化 */
 body[data-theme="garden-soft"] {
