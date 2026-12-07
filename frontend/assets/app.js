@@ -300,9 +300,8 @@
         </div>
 
         <div class="layer" data-sec="stance">
-          <div class="layer-tag">核心问题</div>
-          <div class="prose q-text">${esc(t.question || "")}</div>
-          <div class="layer-tag">你的立场</div>
+          <div class="prose q-text q-question">${esc(t.question || "")}</div>
+          <div class="prose q-text q-repeat">${esc(t.title)}</div>
           <div class="stance-stage compact judge" id="stance-stage">${stanceStageHtml(t)}</div>
           <p class="faint judge-hint" id="judge-hint"></p>
         </div>
@@ -349,6 +348,8 @@
         if (last && last.initial_stance) {
           const c = stage.querySelector(`[data-key="${last.initial_stance}"]`);
           if (c) c.classList.add(last.initial_stance === "support" ? "selected-support" : "selected-oppose");
+          stage.classList.add("locked");
+          stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
         }
       }).catch(() => {});
     }
@@ -361,7 +362,10 @@
         try {
           const s = await API.createSession(t.id, { intensity: "balanced" });
           await API.judgment(s.id, key, "");
-          stage.querySelectorAll(".stance-card").forEach((c) => c.classList.toggle(c.dataset.key === key ? (key === "support" ? "selected-support" : "selected-oppose") : "", c.dataset.key === key));
+          stage.querySelectorAll(".stance-card").forEach((c) => {
+            c.classList.remove("selected-support", "selected-oppose");
+            if (c.dataset.key === key) c.classList.add(key === "support" ? "selected-support" : "selected-oppose");
+          });
           if (hint) { hint.textContent = "已记录你的判断"; setTimeout(() => { hint.textContent = ""; }, 2000); }
           toast("已记录你的判断", "ok");
         } catch (e) { handleErr(e); }
@@ -1034,10 +1038,10 @@
       actionArea = myTurn
         ? `
         <label class="field"><span>${d.max_rounds > 0 ? `你的回合（第 ${myMsgs + 1} / ${d.max_rounds} 轮）` : "你的发言"}</span>
-          <textarea id="deb-input" placeholder="输入你的发言"></textarea></label>
-        <div class="session-controls">
-          <button class="btn btn-primary" id="deb-send">发言</button>
-        </div>`
+          <div class="share-input-wrap">
+            <textarea id="deb-input" placeholder="输入你的发言"></textarea>
+            <button class="btn btn-primary" id="deb-send">发言</button>
+          </div></label>`
         : `<div class="empty"><div class="glyph">⏳</div>等待对方发言……</div>`;
       const extReq = d.extension_request || {};
       const canExtend = d.mode === "human" && remainMs() <= 2 * 60 * 1000;
@@ -1372,15 +1376,13 @@
       const topic = topicOf(dv.topic_id);
       return `
       <div class="history-item debate-item">
-        <div class="h-row h-head">
-          <span class="h-title">${esc(dv.topic_title)}</span>
-          <span class="h-time faint">${fmtTime(dv.created_at)}</span>
-        </div>
         <div class="h-row h-tags">
+          <span class="h-title">${esc(dv.topic_title)}</span>
           <span class="chip chip-violet">${dv.mode === "agent" ? "人机辩论" : "人人辩论"}</span>
           ${dv.status === "finished" ? '<span class="chip">已结束</span>' : '<span class="chip chip-gold">进行中</span>'}
           ${stanceChip(topic, dv.stance)}
           ${dv.stance_after ? `<span class="faint">→</span>${stanceChip(topic, dv.stance_after)}` : ""}
+          <span class="h-time faint">${fmtTime(dv.created_at)}</span>
         </div>
         <div class="h-detail h-foot-row"><span>对手：${esc(dv.opponent_nickname || "—")}</span>
           ${dv.status === "active" ? `<a class="btn btn-sm" href="#/debate/${esc(dv.id)}">回到房间</a>` : ""}
@@ -1563,7 +1565,7 @@
         <h3 class="card-title">个人资料</h3>
         <label class="field"><span>昵称</span><input type="text" id="pf-nick" maxlength="20" value="${esc(profile.nickname)}" /></label>
         <label class="field"><span>年龄（选填，仅用于匿名分组统计）</span>
-          <input type="number" id="pf-age" min="1" max="120" placeholder="不填写" value="${profile.age ?? ""}" style="width:120px" />
+          <input type="number" id="pf-age" min="1" max="120" placeholder="不填写" value="${profile.age ?? ""}" />
         </label>
         <label class="field"><span>性别（选填，仅用于匿名分组统计）</span>
           <select id="pf-gender">
