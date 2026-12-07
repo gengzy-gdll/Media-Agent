@@ -56,36 +56,149 @@ def consented_session_ids(db: DBSession) -> list[str]:
     )
 
 
-def _distribution_rows(sessions: list[SessionRecord]) -> dict:
+SMALL_CELL = 3  # 单个选项少于该人数时隐藏（互补抑制）
+
+UNDECIDED_OPTION = {"id": "undecided", "label": "暂不判断", "kind": "defer"}
+
+
+def _cell_ids(topic: Topic) -> list[dict]:
+    """统计格子：始终保持全部选项（含后端追加的“暂不判断”）。"""
+    cells: list[dict] = []
+    for o in topic.options or []:
+        key = o.get("key") or o.get("id")
+        if not key:
+            continue
+        cells.append({"id": key, "label": o.get("label", key)})
+    if not any(c["id"] == "undecided" for c in cells):
+        cells.append({"id": "undecided", "label": "暂不判断"})
+    return cells
+
+
+def _build_group(counts: dict[str, int], n: int, cells: list[dict]) -> dict:
+    """按互补抑制规则构造一组 cell；无法抑制时整组隐藏。"""
+    if n < config.STAT_MIN_SAMPLE:
+        return {
+            "suppressed": True,
+            "reason": "SAMPLE_TOO_SMALL",
+            "cells": [{"id": c["id"], "label": c["label"], "percent": None, "suppressed": True} for c in cells],
+        }
+    hidden = {c["id"] for c in cells if 0 < counts.get(c["id"], 0) < SMALL_CELL}
+    if len(hidden) == 1:
+        # 只藏一格时再藏最小的一格，使被隐藏人数合计至少 SMALL_CELL（防止总数相减反推）
+        hidden_total = sum(counts.get(cid, 0) for cid in hidden)
+        while hidden_total < SMALL_CELL:
+            candidates = [c for c in cells if c["id"] not in hidden and counts.get(c["id"], 0) > 0]
+            if not candidates:
+                break
+            pick = min(candidates, key=lambda c: counts.get(c["id"], 0))
+            hidden.add(pick["id"])
+            hidden_total += counts.get(pick["id"], 0)
+        if hidden_total < SMALL_CELL:
+            return {
+                "suppressed": True,
+                "reason": "SMALL_CELL_PROTECTION",
+                "cells": [
+                    {"id": c["id"], "label": c["label"], "percent": None, "suppressed": True} for c in cells
+                ],
+            }
+    if hidden and all(c["id"] in hidden for c in cells):
+        # 全部格子都被隐藏时，整组不展示（否则会剩下一组空白格）
+        return {
+            "suppressed": True,
+            "reason": "SMALL_CELL_PROTECTION",
+            "cells": [
+                {"id": c["id"], "label": c["label"], "percent": None, "suppressed": True} for c in cells
+            ],
+        }
+    out = []
+    for c in cells:
+        cnt = counts.get(c["id"], 0)
+        if c["id"] in hidden:
+            out.append({"id": c["id"], "label": c["label"], "percent": None, "suppressed": True})
+        else:
+            out.append(
+                {"id": c["id"], "label": c["label"], "percent": round(cnt / n * 100), "suppressed": False}
+            )
+    return {"suppressed": False, "reason": None, "cells": out}
+
+
+def _after_key(s: SessionRecord) -> str:
+    """辩论后立场（lsw）：topic_distribution 预置 _stance_after（最后一次辩论后的立场，未辩论沿用初始立场）。"""
+    return getattr(s, "_stance_after", "") or s.initial_stance or "undecided"
+
+
+def _distribution_rows(sessions: list[SessionRecord], topic: Topic) -> dict:
+    n = len(sessions)
+    if n < config.STAT_MIN_SAMPLE:
+        return {
+            "n": None,
+            "n_bucket": "<10",
+            "suppressed": True,
+            "reason": "SAMPLE_TOO_SMALL",
+            "threshold_met": False,
+            "groups": None,
+            "switched": None,
+            "no_judgment": None,
+            "minority_count": None,
+            "certainty": {},
+        }
+
+    cells = _cell_ids(topic)
     initial: dict[str, int] = {}
     final: dict[str, int] = {}
-    switched = 0
-    certainty = {"more_certain": 0, "no_change": 0, "understand_other": 0}
-    judged_final = [s for s in sessions if s.final_stance]
+    after: dict[str, int] = {}
+    changed: dict[str, int] = {"changed": 0, "unchanged": 0}
     for s in sessions:
         if s.initial_stance:
             initial[s.initial_stance] = initial.get(s.initial_stance, 0) + 1
-        fa = getattr(s, "_stance_after", "") or s.final_stance
-        if fa:
-            final[fa] = final.get(fa, 0) + 1
-        if s.changed:
-            switched += 1
+        # 最终立场：会话重新判断的立场；为空记为“暂不判断”
+        fk = s.final_stance or "undecided"
+        final[fk] = final.get(fk, 0) + 1
+        ak = _after_key(s)
+        after[ak] = after.get(ak, 0) + 1
+        changed["changed" if s.changed else "unchanged"] += 1
+
+    certainty = {"more_certain": 0, "no_change": 0, "understand_other": 0}
+    for s in sessions:
         if s.certainty_shift in certainty:
             certainty[s.certainty_shift] += 1
+
+    judged_final = [s for s in sessions if s.final_stance]
     minority_count = 0
     if judged_final:
         counts = [final.get(s.final_stance, 0) for s in judged_final]
         min_count = min(counts)
         minority_count = sum(1 for c in counts if c == min_count)
-    return {
-        "n": len(sessions),
-        "threshold_met": len(sessions) >= config.STAT_MIN_SAMPLE,
-        "initial": initial,
-        "final": final,
-        "switched": switched,
+
+    groups = {
+        "initial": _build_group(initial, n, cells),
+        "final": _build_group(final, n, cells),
+        "after_debate": _build_group(after, n, cells),
+        "changed": _build_group(
+            changed, n, [{"id": "changed", "label": "改变了"}, {"id": "unchanged", "label": "未改变"}]
+        ),
+    }
+    # 只要有格子被隐藏，顶层的精确数（改变人数 / 暂不判断人数 / 少数人数 / 笃定度）
+    # 就可能被用来相减反推，必须一并隐藏。前端只负责不显示，抑制必须在服务端完成。
+    raw = {
+        "switched": sum(1 for s in sessions if s.changed),
         "no_judgment": sum(1 for s in sessions if not s.final_stance),
         "minority_count": minority_count,
         "certainty": certainty,
+    }
+    hidden_cells = any(
+        cell.get("suppressed") for group in groups.values() for cell in (group.get("cells") or [])
+    )
+    if hidden_cells:
+        raw = {"switched": None, "no_judgment": None, "minority_count": None, "certainty": {}}
+    return {
+        "n": n,
+        "n_bucket": None,
+        "suppressed": False,
+        "reason": None,
+        "threshold_met": True,
+        "groups": groups,
+        **raw,
     }
 
 
@@ -112,6 +225,24 @@ def _stance_after_map(db: DBSession, topic_id: str, user_ids: list[int]) -> dict
 
 
 def topic_distribution(db: DBSession, topic_id: str, group_by: str | None = None) -> dict:
+    topic = db.get(Topic, topic_id)
+    if topic is None:
+        return {
+            "topic_id": topic_id,
+            "min_sample": config.STAT_MIN_SAMPLE,
+            "overall": {
+                "n": None,
+                "n_bucket": "<10",
+                "suppressed": True,
+                "reason": "SAMPLE_TOO_SMALL",
+                "threshold_met": False,
+                "groups": None,
+                "switched": None,
+                "no_judgment": None,
+                "minority_count": None,
+                "certainty": {},
+            },
+        }
     sessions = (
         db.query(SessionRecord)
         .filter(
@@ -125,7 +256,7 @@ def topic_distribution(db: DBSession, topic_id: str, group_by: str | None = None
     after = _stance_after_map(db, topic_id, sorted({s.user_id for s in sessions if s.user_id}))
     for s in sessions:
         s._stance_after = after.get(s.user_id, "") or s.initial_stance
-    result = {"topic_id": topic_id, "min_sample": config.STAT_MIN_SAMPLE, "overall": _distribution_rows(sessions)}
+    result = {"topic_id": topic_id, "min_sample": config.STAT_MIN_SAMPLE, "overall": _distribution_rows(sessions, topic)}
     if group_by in ("age_group", "gender"):
         col = User.age_group if group_by == "age_group" else User.gender
         users = {u.id: u for u in db.query(User).filter(col != "").all()}
@@ -135,7 +266,7 @@ def topic_distribution(db: DBSession, topic_id: str, group_by: str | None = None
             if u is not None:
                 groups.setdefault(getattr(u, group_by), []).append(s)
         result["groups"] = [
-            {"group": g, **_distribution_rows(rows)} for g, rows in sorted(groups.items())
+            {"group": g, **_distribution_rows(rows, topic)} for g, rows in sorted(groups.items())
         ]
     return result
 
@@ -282,10 +413,16 @@ def detail_stats(db: DBSession, user_id: int, period: str = "all") -> dict:
 
     # 成为少数派：该议题下所有已完成的判断中，我的最终立场是人数最少的一方（且有对立）
     minority = 0
+    # 他人的判断只计入同意统计（allow_stats）的会话，与群体统计口径一致
+    consented = set(consented_session_ids(db))
     for s in sessions:
         if not s.final_stance:
             continue
-        rows = db.query(SessionRecord).filter(SessionRecord.topic_id == s.topic_id, SessionRecord.finished_at.is_not(None)).all()
+        rows = [
+            r
+            for r in db.query(SessionRecord).filter(SessionRecord.topic_id == s.topic_id, SessionRecord.finished_at.is_not(None)).all()
+            if r.user_id == user_id or r.id in consented
+        ]
         counts: dict[str, int] = {}
         for r in rows:
             if r.final_stance:

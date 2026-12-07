@@ -25,7 +25,7 @@ def topic_statistics(topic_id: str, db: DBSession = Depends(get_db)):
         "hint": (
             None
             if overall["threshold_met"]
-            else f"样本少于 {config.STAT_MIN_SAMPLE} 人，暂不展示百分比，避免反推个体"
+            else f"样本少于 {config.STAT_MIN_SAMPLE} 人，暂不展示人数与百分比，避免反推个体"
         ),
         **overall,
     }

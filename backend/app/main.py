@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import config
-from .database import Base, SessionLocal, engine, ensure_columns
+from .database import Base, SessionLocal, engine, ensure_schema
 from .routers import admin, auth, debates, me, sessions, statistics, stats, topics
 from .seed import seed_all
 
@@ -21,7 +21,7 @@ from .seed import seed_all
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    ensure_columns()
+    ensure_schema()  # 旧库补齐新增列（claims / challenge_groups 等）
     db = SessionLocal()
     try:
         from .auth import prune_expired_tokens

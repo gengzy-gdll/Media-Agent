@@ -38,7 +38,19 @@ def generate_reply(
             note = llm.summarize_error(exc)
     else:
         note = "未配置模型服务，已切换为预设内容（降级模式）"
-    scripts = (topic.challenge_script or {}).get("debate") or []
-    if scripts:
-        return scripts[(round_no - 1) % len(scripts)], True, note
+    groups = sorted(
+        (
+            g
+            for g in (topic.challenge_groups or [])
+            if g.get("stage") == "counter_argument"
+            and (not g.get("target_option_ids") or agent.stance in g["target_option_ids"])
+        ),
+        key=lambda g: (g.get("sequence", 0), g.get("group_key", "")),
+    )
+    if groups:
+        group = groups[(round_no - 1) % len(groups)]
+        variants = {v.get("intensity"): v.get("text", "") for v in group.get("variants") or []}
+        body = variants.get(2) or next(iter(variants.values()), "")
+        if body:
+            return f"{group.get('bridge') or ''}{body}", True, note
     return "（本轮没有预设内容可用，请继续你的观点或结束辩论。）", True, note

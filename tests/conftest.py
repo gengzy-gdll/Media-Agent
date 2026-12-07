@@ -18,6 +18,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 _TMP = tempfile.mkdtemp(prefix="media_agent_test_")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/test.db"
 os.environ["MODEL_API_KEY"] = ""  # 降级模式：使用议题预设脚本
+# 测试只用自带夹具，不依赖 content/topics 的实际议题（内容分支可独立演进）
+os.environ["CONTENT_DIR"] = str(Path(__file__).resolve().parent / "fixtures" / "topics")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -73,6 +75,10 @@ def seeded_topics(client, admin):
     """应用启动种子加载的议题；返回 {id: payload}。"""
     topics = client.get("/api/topics").json()
     return {t["id"]: t for t in topics}
+
+
+# 夹具议题：fx-binary（support/oppose，新 schema）、fx-triple（三立场）、fx-legacy（旧 schema）
+TOPIC = "fx-binary"
 
 
 def unique_username(prefix: str = "u") -> str:

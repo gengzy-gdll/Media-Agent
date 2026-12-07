@@ -1,0 +1,79 @@
+{
+  "n": 20,
+  "n_bucket": null,
+  "suppressed": false,
+  "reason": null,
+  "threshold_met": true,
+  "groups": {
+    "initial": {
+      "suppressed": false,
+      "reason": null,
+      "cells": [
+        {
+          "id": "support",
+          "label": "支持",
+          "percent": 60,
+          "suppressed": false
+        },
+        {
+          "id": "oppose",
+          "label": "反对",
+          "percent": null,
+          "suppressed": true
+        },
+        {
+          "id": "undecided",
+          "label": "暂不判断",
+          "percent": null,
+          "suppressed": true
+        }
+      ]
+    },
+    "final": {
+      "suppressed": false,
+      "reason": null,
+      "cells": [
+        {
+          "id": "support",
+          "label": "支持",
+          "percent": 60,
+          "suppressed": false
+        },
+        {
+          "id": "oppose",
+          "label": "反对",
+          "percent": null,
+          "suppressed": true
+        },
+        {
+          "id": "undecided",
+          "label": "暂不判断",
+          "percent": null,
+          "suppressed": true
+        }
+      ]
+    },
+    "changed": {
+      "suppressed": false,
+      "reason": null,
+      "cells": [
+        {
+          "id": "changed",
+          "label": "改变了",
+          "percent": 50,
+          "suppressed": false
+        },
+        {
+          "id": "unchanged",
+          "label": "未改变",
+          "percent": 50,
+          "suppressed": false
+        }
+      ]
+    }
+  },
+  "switched": null,
+  "no_judgment": null,
+  "minority_count": null,
+  "certainty": {}
+}

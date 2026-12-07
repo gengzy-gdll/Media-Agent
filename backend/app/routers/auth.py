@@ -73,13 +73,13 @@ def register(body: RegisterIn, db: DBSession = Depends(get_db)):
     )
     db.add(user)
     db.flush()
-    # 数据权限默认开放（用户可在设置中关闭）
+    # 数据权限默认关闭（用户点进对应页面时分别同意开启）
     db.add(
         Consent(
             user_id=user.id,
-            allow_history=True,
-            allow_weekly=True,
-            allow_stats=True,
+            allow_history=False,
+            allow_weekly=False,
+            allow_stats=False,
         )
     )
     if first_user:

@@ -1150,3 +1150,11 @@ body[data-theme="amber-soft"] .vine { display: none; }
   body[data-theme="teal-soft"]  { background: #eef6f4 url("/assets/bg-teal-soft.jpg") no-repeat center bottom / 100% auto; }
   body[data-theme="amber-soft"] { background: #f8f1e6 url("/assets/bg-amber-soft.jpg") no-repeat center bottom / 100% auto; }
 }
+
+/* 暂不判断与明确立场保持相同的选择反馈，不使用反对色。 */
+.stance-card.selected-defer { border-color: var(--green-deep); outline: 2px solid var(--green-deep); }
+.stance-card:focus-visible { outline: 3px solid var(--green-deep); outline-offset: 3px; }
+
+/* 相关背景页内的事实、观点与核验状态（合规分支内容嵌入 lsw 分节布局） */
+.context-materials { margin-top: 18px; }
+.context-block { margin-top: 16px; }
