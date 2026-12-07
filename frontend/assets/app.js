@@ -349,6 +349,8 @@
           const c = stage.querySelector(`[data-key="${last.initial_stance}"]`);
           if (c) c.classList.add(last.initial_stance === "support" ? "selected-support" : "selected-oppose");
           stage.classList.add("locked");
+          hint.textContent = `你已选择「${stanceLabel(t, last.initial_stance)}」，选择不可更改`;
+          hint.classList.add("locked");
           stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
         }
       }).catch(() => {});
