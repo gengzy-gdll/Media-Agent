@@ -33,6 +33,7 @@ from .models import (
 from .debate.orchestrator import stance_label
 
 AGE_GROUPS = ("18-22", "23-30", "31-45", "46+")
+GENDERS = ("male", "female", "other")
 CERTAINTY_LABELS = {
     "more_certain": "更笃定自身立场",
     "no_change": "没什么变化",
@@ -64,8 +65,9 @@ def _distribution_rows(sessions: list[SessionRecord]) -> dict:
     for s in sessions:
         if s.initial_stance:
             initial[s.initial_stance] = initial.get(s.initial_stance, 0) + 1
-        if s.final_stance:
-            final[s.final_stance] = final.get(s.final_stance, 0) + 1
+        fa = getattr(s, "_stance_after", "") or s.final_stance
+        if fa:
+            final[fa] = final.get(fa, 0) + 1
         if s.changed:
             switched += 1
         if s.certainty_shift in certainty:
@@ -87,6 +89,28 @@ def _distribution_rows(sessions: list[SessionRecord]) -> dict:
     }
 
 
+def _stance_after_map(db: DBSession, topic_id: str, user_ids: list[int]) -> dict[int, str]:
+    """{user_id: 该议题下最后一次辩论后的立场}；没辩过或未记录则为空。"""
+    if not user_ids:
+        return {}
+    rows = (
+        db.query(DebateParticipant, Debate.created_at)
+        .join(Debate, Debate.id == DebateParticipant.debate_id)
+        .filter(
+            Debate.topic_id == topic_id,
+            DebateParticipant.user_id.in_(user_ids),
+            DebateParticipant.kind == "user",
+            DebateParticipant.stance_after != "",
+        )
+        .order_by(Debate.created_at.asc())
+        .all()
+    )
+    out: dict[int, str] = {}
+    for p, _c in rows:
+        out[p.user_id] = p.stance_after  # 升序遍历，最后留下的即最新一次
+    return out
+
+
 def topic_distribution(db: DBSession, topic_id: str, group_by: str | None = None) -> dict:
     sessions = (
         db.query(SessionRecord)
@@ -97,14 +121,19 @@ def topic_distribution(db: DBSession, topic_id: str, group_by: str | None = None
         )
         .all()
     )
+    # 辩论后立场：参与过辩论者用最后一次辩论后的立场；未参与辩论者沿用初始立场
+    after = _stance_after_map(db, topic_id, sorted({s.user_id for s in sessions if s.user_id}))
+    for s in sessions:
+        s._stance_after = after.get(s.user_id, "") or s.initial_stance
     result = {"topic_id": topic_id, "min_sample": config.STAT_MIN_SAMPLE, "overall": _distribution_rows(sessions)}
-    if group_by == "age_group":
-        users = {u.id: u for u in db.query(User).filter(User.age_group != "").all()}
+    if group_by in ("age_group", "gender"):
+        col = User.age_group if group_by == "age_group" else User.gender
+        users = {u.id: u for u in db.query(User).filter(col != "").all()}
         groups: dict[str, list[SessionRecord]] = {}
         for s in sessions:
             u = users.get(s.user_id)
             if u is not None:
-                groups.setdefault(u.age_group, []).append(s)
+                groups.setdefault(getattr(u, group_by), []).append(s)
         result["groups"] = [
             {"group": g, **_distribution_rows(rows)} for g, rows in sorted(groups.items())
         ]
@@ -225,6 +254,71 @@ def weekly_report(db: DBSession, user_id: int) -> dict:
     }
 
 
+def detail_stats(db: DBSession, user_id: int, period: str = "all") -> dict:
+    """详细统计：周 / 月 / 全部。比例以 x/y 形式返回，由前端直接呈现。"""
+    now = utcnow()
+    if period == "week":
+        since = now - timedelta(days=7)
+    elif period == "month":
+        since = now - timedelta(days=30)
+    else:
+        since = None
+
+    since_naive = since.replace(tzinfo=None) if since else None
+
+    def in_window(dt):
+        if since is None:
+            return True
+        if dt is None:
+            return False
+        # SQLite 读回 naive 时间（按 UTC 存），统一与 naive 比较即可
+        return dt.replace(tzinfo=None) >= since_naive
+
+    sessions = [s for s in db.query(SessionRecord).filter(SessionRecord.user_id == user_id).all() if s.finished_at and in_window(s.finished_at)]
+    my_parts = db.query(DebateParticipant).filter(DebateParticipant.user_id == user_id, DebateParticipant.kind == "user").all()
+    debate_ids = [p.debate_id for p in my_parts]
+    debates = [d for d in db.query(Debate).filter(Debate.id.in_(debate_ids or ["-"])).all() if d.status == "finished" and in_window(d.finished_at or d.created_at)]
+    opinions = [o for o in db.query(Opinion).filter(Opinion.user_id == user_id, Opinion.status == "visible").all() if in_window(o.created_at)]
+
+    # 成为少数派：该议题下所有已完成的判断中，我的最终立场是人数最少的一方（且有对立）
+    minority = 0
+    for s in sessions:
+        if not s.final_stance:
+            continue
+        rows = db.query(SessionRecord).filter(SessionRecord.topic_id == s.topic_id, SessionRecord.finished_at.is_not(None)).all()
+        counts: dict[str, int] = {}
+        for r in rows:
+            if r.final_stance:
+                counts[r.final_stance] = counts.get(r.final_stance, 0) + 1
+        if counts and counts.get(s.final_stance, 0) == min(counts.values()) and min(counts.values()) < max(counts.values()):
+            minority += 1
+
+    # 辩友改变立场：人人辩论中对手的 stance_after 与其 stance 不同；分母 = 人人辩论数
+    human_debates = [d for d in debates if d.mode == "human"]
+    opp_switched = 0
+    for d in human_debates:
+        mine = next((p for p in my_parts if p.debate_id == d.id), None)
+        if mine is None:
+            continue
+        opp = db.query(DebateParticipant).filter(DebateParticipant.debate_id == d.id, DebateParticipant.side != mine.side).first()
+        if opp is not None and opp.stance_after and opp.stance_after != opp.stance:
+            opp_switched += 1
+
+    return {
+        "period": period,
+        "topics_joined": len({s.topic_id for s in sessions}),
+        "sessions_finished": len(sessions),
+        "debates_finished": len(debates),
+        "opinions_posted": len(opinions),
+        "minority": minority,
+        "minority_denominator": len([s for s in sessions if s.final_stance]),
+        "switched": sum(1 for s in sessions if s.changed),
+        "switched_denominator": len(sessions),
+        "opponent_switched": opp_switched,
+        "opponent_switched_denominator": len(human_debates),
+    }
+
+
 def personal_profile(db: DBSession, user_id: int) -> dict:
     """人物画像：基于本人被保留的判断与辩论记录。"""
     sessions = (
@@ -336,11 +430,30 @@ def my_sessions_history(db: DBSession, user_id: int) -> list[dict]:
         t.id: t
         for t in db.query(Topic).filter(Topic.id.in_([s.topic_id for s in sessions] or ["-"])).all()
     }
+    # 立场轨迹：该用户在该议题下所有辩论（按时间升序）的 (辩论前立场, 辩论后立场)
+    my_parts = db.query(DebateParticipant).filter(
+        DebateParticipant.user_id == user_id, DebateParticipant.kind == "user"
+    ).all()
+    debate_rows = {d.id: d for d in db.query(Debate).filter(Debate.id.in_([p.debate_id for p in my_parts] or ["-"])).all()} if my_parts else {}
+    trails: dict[str, list[dict]] = {}
+    for p in my_parts:
+        d = debate_rows.get(p.debate_id)
+        if d is None:
+            continue
+        trails.setdefault(d.topic_id, []).append({
+            "stance": p.stance,
+            "stance_after": p.stance_after,
+            "debate_id": d.id,
+            "at": d.created_at.isoformat(),
+        })
+    for v in trails.values():
+        v.sort(key=lambda x: x["at"])
     return [
         {
             "id": s.id,
             "topic_id": s.topic_id,
             "topic_title": topics[s.topic_id].title if s.topic_id in topics else s.topic_id,
+            "trail": _stance_trail(s, trails.get(s.topic_id, [])),
             "initial_stance_label": (
                 stance_label(topics[s.topic_id], s.initial_stance) if s.topic_id in topics else s.initial_stance
             ),
@@ -361,6 +474,16 @@ def my_sessions_history(db: DBSession, user_id: int) -> list[dict]:
         }
         for s in sessions
     ]
+
+
+def _stance_trail(session: SessionRecord, debates: list[dict]) -> list[str]:
+    """立场轨迹：判断初始立场 →（判断会话内重新判断后的立场，若不同）→ 每次辩论后立场。
+    相邻重复合并；返回立场 key 列表。"""
+    seq: list[str] = []
+    for k in [session.initial_stance, session.final_stance] + [d.get("stance_after") or "" for d in debates]:
+        if k and (not seq or seq[-1] != k):
+            seq.append(k)
+    return seq
 
 
 def my_debates_history(db: DBSession, user_id: int, include_messages: bool = True) -> list[dict]:

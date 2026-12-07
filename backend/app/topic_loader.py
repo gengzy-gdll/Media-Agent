@@ -30,6 +30,8 @@ def validate_topic_dict(data: dict) -> dict:
     _require(data, "title")
     _require(data, "summary")
     _require(data, "context")
+    if "question" in data and data["question"] is not None and not str(data["question"]).strip():
+        raise TopicValidationError(f"议题 {data['id']} 的 question 若提供则不能为空白")
     _require(data, "options")
     topic_id = str(data["id"]).strip()
     if not topic_id.replace("-", "").replace("_", "").isalnum():
@@ -112,6 +114,7 @@ def validate_topic_dict(data: dict) -> dict:
         "summary": str(data["summary"]),
         "epigraph": str(data.get("epigraph", "")),
         "context": str(data["context"]),
+        "question": str(data.get("question", "")).strip(),
         "facts": data.get("facts") or [],
         "opinions": data.get("opinions") or [],
         "hypotheses": data.get("hypotheses") or [],

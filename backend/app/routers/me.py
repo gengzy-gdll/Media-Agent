@@ -15,11 +15,13 @@ from ..routers.deps import require_user
 router = APIRouter(prefix="/api/me", tags=["me"])
 
 AGE_GROUPS = aggregates.AGE_GROUPS
+GENDERS = aggregates.GENDERS
 
 
 class ProfileIn(BaseModel):
     nickname: str | None = Field(default=None, max_length=20)
     age_group: str | None = None
+    gender: str | None = None
     bio: str | None = Field(default=None, max_length=200)
 
 
@@ -122,6 +124,10 @@ def patch_profile(
         if body.age_group and body.age_group not in AGE_GROUPS:
             raise HTTPException(status_code=422, detail=f"年龄段取值需为 {AGE_GROUPS} 之一或留空")
         user.age_group = body.age_group
+    if body.gender is not None:
+        if body.gender and body.gender not in GENDERS:
+            raise HTTPException(status_code=422, detail=f"性别取值需为 {GENDERS} 之一或留空")
+        user.gender = body.gender
     if body.bio is not None:
         user.bio = body.bio.strip()[:200]
     db.commit()

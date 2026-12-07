@@ -82,6 +82,8 @@
     debate: (id) => api.get(`/api/debates/${id}`),
     debateMessage: (id, content) => api.post(`/api/debates/${id}/messages`, { content }),
     finishDebate: (id, reason) => api.post(`/api/debates/${id}/finish`, { reason }),
+    requestExtension: (id, minutes) => api.post(`/api/debates/${id}/extend`, { minutes }),
+    answerExtension: (id, accept) => api.post(`/api/debates/${id}/extend/answer`, { accept }),
     stanceAfter: (id, stance, certainty) =>
       api.post(`/api/debates/${id}/stance-after`, { stance, certainty_shift: certainty || "" }),
     shareDebateArgument: (id, content) => api.post(`/api/debates/${id}/share`, { content }),

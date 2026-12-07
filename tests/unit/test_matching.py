@@ -38,6 +38,8 @@ class TestAgentDebate:
         assert debate["viewer_side"] == "A"
         agent_part = next(p for p in debate["participants"] if p["kind"] == "agent")
         assert agent_part["stance"] == "oppose"
+        # 人机辩论不设轮数上限：即使请求里带 max_rounds，也由用户决定何时结束
+        assert debate["max_rounds"] == 0
         did = debate["id"]
 
         m1 = client.post(f"/api/debates/{did}/messages", json={"content": "效率是首要的"}, headers=u["headers"])
@@ -50,11 +52,13 @@ class TestAgentDebate:
         m2 = client.post(f"/api/debates/{did}/messages", json={"content": "复核可以兜底"}, headers=u["headers"])
         assert m2.status_code == 200
         m3 = client.post(f"/api/debates/{did}/messages", json={"content": "还想继续"}, headers=u["headers"])
-        assert m3.status_code == 409
+        assert m3.status_code == 200, m3.text
+        assert len(m3.json()["messages"]) == 6
 
-        f = client.post(f"/api/debates/{did}/finish", json={"reason": "agreed"}, headers=u["headers"])
+        f = client.post(f"/api/debates/{did}/finish", json={}, headers=u["headers"])
         assert f.status_code == 200
         assert f.json()["status"] == "finished"
+        assert f.json()["end_reason"] == "user"
 
         # 辩论后立场：改变立场 → 不需要程度
         s_change = client.post(
@@ -219,3 +223,88 @@ class TestHumanMatching:
         assert c.status_code == 200
         p = client.get(f"/api/debates/lobby/{lobby_id}", headers=u["headers"])
         assert p.json()["status"] == "cancelled"
+
+
+@pytest.mark.usefixtures("clean_lobby")
+class TestDebateDeadline:
+    """辩论时限：人机 30h；人人默认 10 分钟，剩余 ≤2 分钟可申请延长，到期立即结束。"""
+
+    @staticmethod
+    def _match_human(client, seeded_topics):
+        topic_id = next(iter(seeded_topics.keys()))
+        a = register_user(client)
+        b = register_user(client)
+        ra = client.post(
+            "/api/debates",
+            json={"topic_id": topic_id, "mode": "human", "stance": "support", "nickname": "甲"},
+            headers=a["headers"],
+        )
+        assert ra.json()["status"] == "waiting", ra.text
+        rb = client.post(
+            "/api/debates",
+            json={"topic_id": topic_id, "mode": "human", "stance": "oppose", "nickname": "乙"},
+            headers=b["headers"],
+        )
+        assert rb.json()["status"] == "matched", rb.text
+        return a, b, rb.json()["debate"]["id"]
+
+    def test_agent_deadline_is_30_minutes(self, client, seeded_topics):
+        topic_id = next(iter(seeded_topics.keys()))
+        u = register_user(client)
+        r = client.post(
+            "/api/debates",
+            json={"topic_id": topic_id, "mode": "agent", "stance": "support"},
+            headers=u["headers"],
+        )
+        d = r.json()["debate"]
+        from datetime import datetime
+
+        delta = datetime.fromisoformat(d["deadline"]) - datetime.fromisoformat(d["server_now"])
+        assert 29.9 * 60 < delta.total_seconds() < 30.1 * 60
+
+    def test_extend_before_last_two_minutes_is_rejected(self, client, seeded_topics):
+        a, b, did = self._match_human(client, seeded_topics)
+        r = client.post(f"/api/debates/{did}/extend", json={"minutes": 5}, headers=a["headers"])
+        assert r.status_code == 409
+        assert "2 分钟" in r.json()["detail"]
+
+    def test_extend_request_accept_and_timeout(self, client, db, seeded_topics):
+        from datetime import timedelta
+
+        from app.models import Debate, utcnow
+
+        a, b, did = self._match_human(client, seeded_topics)
+        # 把 deadline 拨到剩余 90 秒
+        debate = db.get(Debate, did)
+        debate.deadline = utcnow() + timedelta(seconds=90)
+        db.commit()
+
+        r = client.post(f"/api/debates/{did}/extend", json={"minutes": 5}, headers=a["headers"])
+        assert r.status_code == 200 and r.json()["status"] == "requested"
+        g = client.get(f"/api/debates/{did}", headers=b["headers"]).json()
+        assert g["extension_request"] == {"side": "A", "minutes": 5}
+        # 乙收到提醒
+        n = client.get("/api/me/notifications", headers=b["headers"]).json()
+        assert any("延长 5 分钟" in item["content"] for item in n["items"])
+
+        # 同意 → deadline 顺延 5 分钟
+        ans = client.post(f"/api/debates/{did}/extend/answer", json={"accept": True}, headers=b["headers"])
+        assert ans.status_code == 200 and ans.json()["status"] == "accepted"
+        g2 = client.get(f"/api/debates/{did}", headers=a["headers"]).json()
+        assert g2["extension_request"] == {}
+        from datetime import datetime
+
+        left = datetime.fromisoformat(g2["deadline"]) - datetime.fromisoformat(g2["server_now"])
+        assert 5 * 60 < left.total_seconds() < 5 * 60 + 95
+
+        # 把 deadline 拨到过去 → 读取即结束，消息被拒
+        debate = db.get(Debate, did)
+        debate.deadline = utcnow() - timedelta(seconds=1)
+        db.commit()
+        m = client.post(f"/api/debates/{did}/messages", json={"content": "还想说"}, headers=a["headers"])
+        assert m.status_code == 409 and "时间已到" in m.json()["detail"]
+        g3 = client.get(f"/api/debates/{did}", headers=a["headers"]).json()
+        assert g3["status"] == "finished" and g3["end_reason"] == "timeout"
+        # 到期后不能再申请延长
+        r2 = client.post(f"/api/debates/{did}/extend", json={"minutes": 5}, headers=a["headers"])
+        assert r2.status_code == 409

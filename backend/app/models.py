@@ -40,6 +40,7 @@ class User(Base):
     salt: Mapped[str] = mapped_column(String(64))
     nickname: Mapped[str] = mapped_column(String(40), default="")
     age_group: Mapped[str] = mapped_column(String(16), default="")  # 18-22|23-30|31-45|46+，可选
+    gender: Mapped[str] = mapped_column(String(16), default="")  # male|female|other，可选
     bio: Mapped[str] = mapped_column(String(200), default="")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     # 消息提醒偏好
@@ -81,6 +82,7 @@ class Topic(Base):
     domain: Mapped[str] = mapped_column(String(32), default="ai")  # ai | tech | society | daily
     summary: Mapped[str] = mapped_column(String(300), default="")
     context: Mapped[str] = mapped_column(Text, default="")
+    question: Mapped[str] = mapped_column(Text, default="")  # 核心伦理问题（价值判断栏）
     epigraph: Mapped[str] = mapped_column(String(200), default="")  # 议题引言（艺术感）
     facts: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source_ids": []}]
     opinions: Mapped[list] = mapped_column(JSON, default=list)  # [{"label", "text"}]
@@ -164,6 +166,9 @@ class Debate(Base):
     intensity: Mapped[str] = mapped_column(String(16), default="balanced")
     max_rounds: Mapped[int] = mapped_column(Integer, default=3)
     end_reason: Mapped[str] = mapped_column(String(32), default="")
+    # 时限：到 deadline 即自动结束（end_reason=timeout）。人机 30h，人人默认 10 分钟，可申请延长。
+    deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    extension_request: Mapped[dict] = mapped_column(JSON, default=dict)  # {"side","minutes"} 待对手确认
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

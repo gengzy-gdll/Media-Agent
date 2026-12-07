@@ -14,7 +14,7 @@ import argparse
 from sqlalchemy.orm import Session as DBSession
 
 from . import config, topic_loader
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, engine, ensure_columns
 from .models import ReviewLog, Source, Topic
 
 
@@ -32,6 +32,7 @@ def seed_all(db: DBSession, force: bool = False) -> dict:
                     summary=data["summary"],
                     epigraph=data.get("epigraph", ""),
                     context=data["context"],
+                    question=data.get("question", ""),
                     facts=data["facts"],
                     opinions=data["opinions"],
                     hypotheses=data["hypotheses"],
@@ -68,6 +69,7 @@ def seed_all(db: DBSession, force: bool = False) -> dict:
             existing.summary = data["summary"]
             existing.epigraph = data.get("epigraph", "")
             existing.context = data["context"]
+            existing.question = data.get("question", "")
             existing.facts = data["facts"]
             existing.opinions = data["opinions"]
             existing.hypotheses = data["hypotheses"]
@@ -119,6 +121,7 @@ if __name__ == "__main__":
         result = reset_and_seed()
     else:
         Base.metadata.create_all(bind=engine)
+        ensure_columns()
         db = SessionLocal()
         try:
             result = seed_all(db)
