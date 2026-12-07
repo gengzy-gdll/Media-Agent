@@ -42,28 +42,52 @@ def _base_rules(role: str | None = None) -> str:
     )
 
 
+# claim 的核验状态决定它在提示词里的措辞：只有 verified 才能当作确定事实。
+VERIFICATION_NOTES = {
+    "verified": "",
+    "pending": "（待核实：不得作为确定事实，只能说明“这一点尚待核实”）",
+    "disputed": "（存在争议：双方说法不一，不得作为确定事实）",
+    "unverifiable": "（无法核验：不得作为确定事实）",
+    "not_applicable": "",
+}
+
+
+def _claim_line(c: dict) -> str:
+    kind = c.get("kind")
+    text = c.get("text", "")
+    if kind == "fact":
+        note = VERIFICATION_NOTES.get(c.get("verification", "pending"), VERIFICATION_NOTES["pending"])
+        return f"- [事实{note}] {text}"
+    if kind == "opinion":
+        return f"- [观点 · {c.get('holder') or c.get('label', '')}] {text}"
+    return f"- [假设 · 依据：{c.get('basis', '')}] {text}"
+
+
 def challenge_material(topic: Topic, sources: list[Source]) -> tuple[str, dict[str, list[str]]]:
-    verified = {
+    """挑战用材料：只有人工审核为 verified 的事实才获得可引用编号（F1、F2…），
+    并附上其来源标题；情境设定单列；其余事实按核验状态列入待核实信息。"""
+    titles_by_id = {
         source.id.removeprefix(f"{topic.id}::"): source.title
         for source in sources
-        if source.topic_id == topic.id and source.verified
+        if source.topic_id == topic.id
     }
-    evidence_sources = {}
+    evidence_sources: dict[str, list[str]] = {}
     facts, scenarios, unverified = [], [], []
-    for index, fact in enumerate(topic.facts or [], 1):
-        text = fact.get("text", "")
+    fact_claims = [c for c in (topic.claims or []) if c.get("kind") == "fact"]
+    for index, claim in enumerate(fact_claims, 1):
+        text = claim.get("text", "")
         titles = list(dict.fromkeys(
-            verified[source_id] for source_id in (fact.get("source_ids") or [])
-            if source_id in verified
+            titles_by_id[ref.get("source_id")] for ref in (claim.get("source_refs") or [])
+            if isinstance(ref, dict) and ref.get("source_id") in titles_by_id
         ))
         if text.startswith("情境设定："):
             scenarios.append(f"- {text.removeprefix('情境设定：').strip()}")
-        elif titles:
+        elif claim.get("verification") == "verified" and titles:
             evidence_id = f"F{index}"
             evidence_sources[evidence_id] = titles
             facts.append(f"- {evidence_id} {text}（来源：{'、'.join(titles)}）")
         else:
-            unverified.append(f"- {text}")
+            unverified.append(_claim_line(claim))
     verified_text = "\n".join(facts) or "（无）"
     scenario_text = "\n".join(scenarios) or "（无）"
     sections = f"已核实事实：\n{verified_text}\n情境设定：\n{scenario_text}"
@@ -71,33 +95,32 @@ def challenge_material(topic: Topic, sources: list[Source]) -> tuple[str, dict[s
 
 
 def _topic_material(topic, *, fact_sections: str | None = None, unverified: Sequence[str] = ()) -> str:
-    """把已审核议题材料注入系统提示词。"""
-    summary_label = "议题摘要（讨论情境）" if fact_sections is not None else "议题情境"
+    """把已审核议题材料注入系统提示词；每条 claim 带上自己的类型与核验状态。"""
     if fact_sections is None:
-        facts = "\n".join(f"- {f.get('text', '')}" for f in (topic.facts or []))
-        fact_sections = f"已知事实：\n{facts or '（无）'}"
-    opinions = "\n".join(
-        f"- [{o.get('label', '')}] {o.get('text', '')}" for o in (topic.opinions or [])
-    )
-    hypotheses = "\n".join([
-        *unverified,
-        *(f"- {h.get('text', '')}（{h.get('note', '待核实')}）" for h in (topic.hypotheses or [])),
-    ])
+        claims = "\n".join(_claim_line(c) for c in (topic.claims or []))
+        body = f"议题情境：{topic.summary}\n材料（每条标注类型与核验状态）：\n{claims or '（无）'}\n"
+    else:
+        others = "\n".join(_claim_line(c) for c in (topic.claims or []) if c.get("kind") != "fact")
+        body = (
+            f"议题摘要（讨论情境）：{topic.summary}\n"
+            f"{fact_sections}\n"
+            f"各方观点与假设：\n{others or '（无）'}\n"
+            f"待核实信息：\n{chr(10).join(unverified) or '（无）'}\n"
+        )
     stakeholders = "\n".join(
         f"- {s.get('role', '')}：{s.get('interest', '')}" for s in (topic.stakeholders or [])
     )
     stance_labels = "、".join(
         f"{o.get('key')}={o.get('label', '')}" for o in (topic.options or [])
     )
+    dimensions = "、".join(str(d) for d in (topic.consideration_dimensions or []))
     return (
         f"【议题材料】\n"
         f"议题标题：{topic.title}\n"
-        f"{summary_label}：{topic.summary}\n"
-        f"{fact_sections}\n"
-        f"各方观点：\n{opinions or '（无）'}\n"
-        f"待核实信息：\n{hypotheses or '（无）'}\n"
+        f"{body}"
         f"利益相关者：\n{stakeholders or '（无）'}\n"
         f"立场选项（key=标签）：{stance_labels}\n"
+        + (f"值得考虑的维度：{dimensions}\n" if dimensions else "")
     )
 
 

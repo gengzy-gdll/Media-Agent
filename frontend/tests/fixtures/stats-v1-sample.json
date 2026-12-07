@@ -1,0 +1,294 @@
+{
+  "topic_id": "course-ai",
+  "min_sample": 10,
+  "overall": {
+    "n": 36,
+    "n_bucket": null,
+    "suppressed": false,
+    "reason": null,
+    "threshold_met": true,
+    "groups": {
+      "initial": {
+        "suppressed": false,
+        "reason": null,
+        "cells": [
+          {
+            "id": "ban",
+            "label": "支持禁止",
+            "percent": 50,
+            "suppressed": false
+          },
+          {
+            "id": "allow",
+            "label": "支持放开",
+            "percent": 50,
+            "suppressed": false
+          },
+          {
+            "id": "undecided",
+            "label": "暂不判断",
+            "percent": 0,
+            "suppressed": false
+          }
+        ]
+      },
+      "final": {
+        "suppressed": false,
+        "reason": null,
+        "cells": [
+          {
+            "id": "ban",
+            "label": "支持禁止",
+            "percent": 50,
+            "suppressed": false
+          },
+          {
+            "id": "allow",
+            "label": "支持放开",
+            "percent": 50,
+            "suppressed": false
+          },
+          {
+            "id": "undecided",
+            "label": "暂不判断",
+            "percent": 0,
+            "suppressed": false
+          }
+        ]
+      },
+      "changed": {
+        "suppressed": false,
+        "reason": null,
+        "cells": [
+          {
+            "id": "changed",
+            "label": "改变了",
+            "percent": 33,
+            "suppressed": false
+          },
+          {
+            "id": "unchanged",
+            "label": "未改变",
+            "percent": 67,
+            "suppressed": false
+          }
+        ]
+      }
+    },
+    "switched": 12,
+    "no_judgment": 0,
+    "minority_count": 36,
+    "certainty": {
+      "more_certain": 24,
+      "no_change": 0,
+      "understand_other": 0
+    },
+    "hint": null
+  },
+  "groups": [
+    {
+      "group": "18-22",
+      "n": 14,
+      "n_bucket": null,
+      "suppressed": false,
+      "reason": null,
+      "threshold_met": true,
+      "groups": {
+        "initial": {
+          "suppressed": false,
+          "reason": null,
+          "cells": [
+            {
+              "id": "ban",
+              "label": "支持禁止",
+              "percent": 43,
+              "suppressed": false
+            },
+            {
+              "id": "allow",
+              "label": "支持放开",
+              "percent": 57,
+              "suppressed": false
+            },
+            {
+              "id": "undecided",
+              "label": "暂不判断",
+              "percent": 0,
+              "suppressed": false
+            }
+          ]
+        },
+        "final": {
+          "suppressed": false,
+          "reason": null,
+          "cells": [
+            {
+              "id": "ban",
+              "label": "支持禁止",
+              "percent": 50,
+              "suppressed": false
+            },
+            {
+              "id": "allow",
+              "label": "支持放开",
+              "percent": 50,
+              "suppressed": false
+            },
+            {
+              "id": "undecided",
+              "label": "暂不判断",
+              "percent": 0,
+              "suppressed": false
+            }
+          ]
+        },
+        "changed": {
+          "suppressed": false,
+          "reason": null,
+          "cells": [
+            {
+              "id": "changed",
+              "label": "改变了",
+              "percent": 36,
+              "suppressed": false
+            },
+            {
+              "id": "unchanged",
+              "label": "未改变",
+              "percent": 64,
+              "suppressed": false
+            }
+          ]
+        }
+      },
+      "switched": 5,
+      "no_judgment": 0,
+      "minority_count": 14,
+      "certainty": {
+        "more_certain": 9,
+        "no_change": 0,
+        "understand_other": 0
+      },
+      "hint": null
+    },
+    {
+      "group": "23-30",
+      "n": 13,
+      "n_bucket": null,
+      "suppressed": false,
+      "reason": null,
+      "threshold_met": true,
+      "groups": {
+        "initial": {
+          "suppressed": false,
+          "reason": null,
+          "cells": [
+            {
+              "id": "ban",
+              "label": "支持禁止",
+              "percent": 46,
+              "suppressed": false
+            },
+            {
+              "id": "allow",
+              "label": "支持放开",
+              "percent": 54,
+              "suppressed": false
+            },
+            {
+              "id": "undecided",
+              "label": "暂不判断",
+              "percent": 0,
+              "suppressed": false
+            }
+          ]
+        },
+        "final": {
+          "suppressed": false,
+          "reason": null,
+          "cells": [
+            {
+              "id": "ban",
+              "label": "支持禁止",
+              "percent": 46,
+              "suppressed": false
+            },
+            {
+              "id": "allow",
+              "label": "支持放开",
+              "percent": 54,
+              "suppressed": false
+            },
+            {
+              "id": "undecided",
+              "label": "暂不判断",
+              "percent": 0,
+              "suppressed": false
+            }
+          ]
+        },
+        "changed": {
+          "suppressed": false,
+          "reason": null,
+          "cells": [
+            {
+              "id": "changed",
+              "label": "改变了",
+              "percent": 31,
+              "suppressed": false
+            },
+            {
+              "id": "unchanged",
+              "label": "未改变",
+              "percent": 69,
+              "suppressed": false
+            }
+          ]
+        }
+      },
+      "switched": 4,
+      "no_judgment": 0,
+      "minority_count": 6,
+      "certainty": {
+        "more_certain": 9,
+        "no_change": 0,
+        "understand_other": 0
+      },
+      "hint": null
+    },
+    {
+      "group": "31-45",
+      "n": null,
+      "n_bucket": "<10",
+      "suppressed": true,
+      "reason": "SAMPLE_TOO_SMALL",
+      "threshold_met": false,
+      "groups": null,
+      "switched": null,
+      "no_judgment": null,
+      "minority_count": null,
+      "certainty": {},
+      "hint": "该分组样本不足 10 人，仅显示计数"
+    }
+  ],
+  "options": [
+    {
+      "key": "ban",
+      "id": "ban",
+      "label": "支持禁止",
+      "kind": "stance"
+    },
+    {
+      "key": "allow",
+      "id": "allow",
+      "label": "支持放开",
+      "kind": "stance"
+    },
+    {
+      "key": "undecided",
+      "id": "undecided",
+      "label": "暂不判断",
+      "kind": "defer"
+    }
+  ]
+}

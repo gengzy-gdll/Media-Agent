@@ -1,132 +1,422 @@
 {
+  "schema_version": "1.0",
   "id": "scholarship-ai",
   "title": "学校是否应采用 AI 辅助筛选奖学金申请？",
   "domain": "ai",
   "summary": "某校拟用 AI 按“综合匹配度”初筛奖学金申请，人工只复核前 20%。效率明显提升，但排序误差落在谁身上、如何救济，尚无公开数据。",
-  "context": "某高校学生资助中心计划在下一轮奖学金评审中引入 AI 初筛系统：输入成绩、家庭经济状况、社会实践等材料，系统输出“综合匹配度”排序，排名进入前 20% 的申请进入人工复核，其余直接进入候补池。\n\n试点学院约 800 份申请。按情境设定，人工初筛约需 3 周，AI 初筛约 2 天，节省的人力计划转投复核与申诉环节。",
-  "facts": [
-    {
-      "text": "情境设定：资助中心拟按成绩、家庭经济状况、综合表现给申请排序，仅前 20% 进入人工复核。",
-      "source_ids": []
-    },
-    {
-      "text": "情境设定：试点学院约 800 份申请；人工初筛约需 3 周，AI 初筛约 2 天。",
-      "source_ids": []
-    },
-    {
-      "text": "《新一代人工智能伦理规范》（2021）要求人工智能活动避免偏见歧视、保护隐私安全，并保障人类对决策的知情与监督。",
-      "source_ids": [
-        "s1"
-      ]
-    }
-  ],
-  "opinions": [
-    {
-      "label": "效率优先",
-      "text": "初筛是最耗时且最机械的环节，交给 AI 后人力可以集中用于复核与申诉，学生整体等待时间更短。"
-    },
-    {
-      "label": "公平优先",
-      "text": "奖学金是高利害决策，排序误差分布不明时，某些群体可能被系统性压低；在误差数据公开之前，不应直接用于淘汰。"
-    },
-    {
-      "label": "折中思路",
-      "text": "AI 可以做辅助聚类和材料完整性检查，但不做淘汰性排序；排序只作为人工审核的参考之一。"
-    }
-  ],
-  "hypotheses": [
-    {
-      "text": "AI 排序在不同学院、专业与家庭背景之间误判率是否一致，尚无公开数据。",
-      "note": "待核实：需要试点数据或同类系统研究支持"
-    },
-    {
-      "text": "申请学生对“被算法初筛”的知情程度与同意程度。",
-      "note": "待核实：可通过校内访谈收集"
-    }
-  ],
+  "context": "某高校学生资助中心计划在下一轮奖学金评审中引入 AI 初筛系统：输入成绩、家庭经济状况、社会实践等材料，系统输出“综合匹配度”排序，排名进入前 20% 的申请进入人工复核，其余直接进入候补池。\n\n试点学院约 800 份申请。按情境设定，人工初筛约需 3 周，AI 初筛约 2 天，节省的人力计划转投复核与申诉环节。\n\n本议题为课程演示构建的假设情境，不对应真实学校。",
+  "question": "AI 初筛把“谁进入人工复核”的决定交给了一个排序模型。它节省的是评审的时间，承担风险的却是被排在后 80% 的申请人。当决策的高利害性遇上不透明的误差分布，效率收益与公平风险应如何权衡？",
+  "judgment_prompt": "某高校拟用 AI 对奖学金申请做初筛，排名前 20% 进入人工复核。你认为学校是否应该采用这一做法？请选择最接近你当前判断的一项。",
   "stakeholders": [
     {
-      "role": "申请学生",
+      "key": "applicants",
+      "label": "申请学生",
       "interest": "公平获得评审；边缘情况的申请最容易被排序误差影响"
     },
     {
-      "role": "资助中心教师",
+      "key": "aid_office",
+      "label": "资助中心教师",
       "interest": "在有限人手下完成评审并保证可解释、可申诉"
     },
     {
-      "role": "学校",
+      "key": "school",
+      "label": "学校",
       "interest": "程序合规、声誉与公信力"
     },
     {
-      "role": "系统供应商",
+      "key": "vendor",
+      "label": "系统供应商",
       "interest": "展示产品效果，可能淡化局限性"
     }
   ],
   "options": [
     {
-      "key": "support",
-      "label": "支持"
+      "id": "allow",
+      "label": "支持采用",
+      "kind": "stance"
     },
     {
-      "key": "oppose",
-      "label": "反对"
+      "id": "conditional",
+      "label": "有条件支持",
+      "kind": "stance"
+    },
+    {
+      "id": "deny",
+      "label": "反对采用",
+      "kind": "stance"
     }
   ],
-  "stance_opposites": {
-    "support": "oppose",
-    "oppose": "support"
-  },
-  "challenge_script": {
-    "clarification": [
-      "（降级模式：以下为预设澄清，未针对你的具体理由生成。）一个通用的澄清点：你的理由最依赖的关键前提是什么？这个前提对材料中的哪一类利益相关者最成立？",
-      "（降级模式）换个角度澄清：如果效率收益和公平风险同时出现，你会优先保证哪一个不受损？为什么？"
-    ],
-    "counter": [
-      "如果系统整体准确率较高，但在跨专业、跨学院之间存在系统性差异，某些同学的申请更容易被误判——你的立场是否依赖“误差均匀分布”这个假设？",
-      "把人力从初筛转移到复核，前提是初筛排序不会让学生失去救济机会。被排在复核线之外的同学，在不知道自己为何落选时，如何提出有效申诉？",
-      "你提到可以通过人工复核来兜底。但复核老师看到 AI 排序后，可能被它“锚定”，复核是否反而失去了独立价值？"
-    ],
-    "condition": [
-      "条件变化：加入两个条件——①AI 只做辅助聚类与材料完整性检查，不做淘汰性排序；②落选学生可申请人工重审并获知原因（不含他人信息）。你的立场会变化吗？为什么？",
-      "换个方向：如果试点显示 AI 在以作品集评审为主的院系误判率明显更高，学校决定只在这些院系暂停使用。此时你的立场还成立吗？"
-    ],
-    "recap": [
-      "两侧最强理由：支持方看到人力被释放到复核与申诉环节；反对方看到排序误差在高利害决策中的不对称后果。分歧关键：效率收益能否被公平分配并获得救济。重新判断由你自己决定，两种选择都合理。"
-    ],
-    "debate": [
-      "先承认你说的部分成立，再追问最脆弱的一步：这个主张对材料中的哪一类利益相关者代价最大？",
-      "你的论点依赖一个背景假设——误差是均匀的，或复核能够兜底一切。如果这个假设不成立，你还坚持吗？",
-      "注意材料里还有待核实的信息：争议恰恰集中在它上面。在它被核实之前，你的结论是否下得太快？",
-      "把你的主张推到极端情形：如果完全按你说的做，材料中的哪个利益相关者处境会变差？"
-    ]
-  },
+  "claims": [
+    {
+      "id": "scenario-ranking",
+      "kind": "assumption",
+      "label": "情境：初筛与复核规则",
+      "text": "情境设定：资助中心拟按成绩、家庭经济状况、综合表现给申请排序，仅前 20% 进入人工复核。",
+      "verification": "not_applicable",
+      "is_key": true,
+      "source_refs": [],
+      "basis": "本议题为课程演示构建的假设情境，不对应真实学校。"
+    },
+    {
+      "id": "scenario-scale",
+      "kind": "assumption",
+      "label": "情境：试点规模与耗时",
+      "text": "情境设定：试点学院约 800 份申请；人工初筛约需 3 周，AI 初筛约 2 天。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "本议题为课程演示构建的假设情境，不对应真实学校。"
+    },
+    {
+      "id": "norm-ethics",
+      "kind": "fact",
+      "label": "伦理规范要求",
+      "text": "《新一代人工智能伦理规范》（2021）要求人工智能活动避免偏见歧视、保护隐私安全，并保障人类对决策的知情与监督。",
+      "verification": "pending",
+      "is_key": true,
+      "source_refs": [
+        {
+          "source_id": "s1",
+          "locator": "第一章第三条（二）（三）（四）（五）；第三章第十三条；第四章第十六条"
+        }
+      ],
+      "verification_note": "已核对科技部官网全文；待人工审核人确认后置 verified。",
+      "check_level": "quote_checked"
+    },
+    {
+      "id": "view-efficiency",
+      "kind": "opinion",
+      "label": "效率优先",
+      "text": "初筛是最耗时且最机械的环节，交给 AI 后人力可以集中用于复核与申诉，学生整体等待时间更短。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "效率优先立场（假设情境中的资助中心）"
+    },
+    {
+      "id": "view-fairness",
+      "kind": "opinion",
+      "label": "公平优先",
+      "text": "奖学金是高利害决策，排序误差分布不明时，某些群体可能被系统性压低；在误差数据公开之前，不应直接用于淘汰。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "公平优先立场（假设情境中的申请学生）"
+    },
+    {
+      "id": "view-compromise",
+      "kind": "opinion",
+      "label": "折中思路",
+      "text": "AI 可以做辅助聚类和材料完整性检查，但不做淘汰性排序；排序只作为人工审核的参考之一。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "holder": "折中立场（假设情境中的评审教师）"
+    },
+    {
+      "id": "open-error",
+      "kind": "assumption",
+      "label": "误判率数据缺口",
+      "text": "AI 排序在不同学院、专业与家庭背景之间的误判率是否一致，尚无公开数据。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "需要试点数据或同类系统研究支持；当前只能作为待检验假设。"
+    },
+    {
+      "id": "open-consent",
+      "kind": "assumption",
+      "label": "学生知情与同意缺口",
+      "text": "申请学生对“被算法初筛”的知情程度与同意程度尚不清楚。",
+      "verification": "not_applicable",
+      "is_key": false,
+      "source_refs": [],
+      "basis": "可通过校内访谈或匿名问卷收集；当前无数据。"
+    }
+  ],
+  "challenge_groups": [
+    {
+      "group_key": "clarify-shared",
+      "stage": "clarification",
+      "sequence": 10,
+      "bridge": "先确认一下：",
+      "target_option_ids": [],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "能再具体说说你选择这个判断的理由吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你做出这个判断时，最看重的依据是什么？请具体说一条——可以是一条事实、一个原则，或一种后果。"
+        }
+      ]
+    },
+    {
+      "group_key": "clarify-defer",
+      "stage": "clarification",
+      "sequence": 20,
+      "bridge": "关于你还需要的信息：",
+      "target_option_ids": [
+        "undecided"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "有没有哪方面信息，你觉得自己还需要再了解？"
+        },
+        {
+          "intensity": 2,
+          "text": "哪一条信息如果得到确认，最可能改变你的暂不判断？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-allow-error",
+      "stage": "counter_argument",
+      "sequence": 10,
+      "bridge": "关于 AI 初筛的误差，还有一个角度：",
+      "target_option_ids": [
+        "allow"
+      ],
+      "claim_ids": [
+        "open-error",
+        "view-fairness"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "你是否考虑过 AI 的误判可能集中在某些群体，而人工复核未必能发现？这会影响你支持采用吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你的判断是否假设 AI 的误判在不同群体间大致均匀，而且人工复核能兜底？如果误差是系统性的、复核也发现不了，你还会支持采用吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-allow-repair",
+      "stage": "counter_argument",
+      "sequence": 20,
+      "bridge": "关于落选者的救济：",
+      "target_option_ids": [
+        "allow"
+      ],
+      "claim_ids": [
+        "scenario-ranking",
+        "view-fairness"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果落选学生很难知道原因、申诉也不方便，你会怎么权衡效率与救济？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果被排在 20% 之外的学生不知道自己为何落选、也难以有效申诉，你仍然认为效率收益足以支持采用吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-conditional-enforce",
+      "stage": "counter_argument",
+      "sequence": 30,
+      "bridge": "关于你设定的条件：",
+      "target_option_ids": [
+        "conditional"
+      ],
+      "claim_ids": [
+        "view-compromise",
+        "scenario-ranking"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果这些条件很难被检查，你还会把“有条件支持”作为稳妥选择吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你支持“有条件采用”，但如果学校没有能力核查这些条件是否被执行，条件会不会只是纸面承诺？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-conditional-burden",
+      "stage": "counter_argument",
+      "sequence": 40,
+      "bridge": "关于条件执行的成本：",
+      "target_option_ids": [
+        "conditional"
+      ],
+      "claim_ids": [
+        "view-fairness",
+        "view-compromise"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果满足这些条件会让申请者付出更多时间，你会怎么考虑？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果条件要求申请者自己举证、反复申诉，成本落在最需要帮助的学生身上，你还会支持有条件采用吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-deny-statusquo",
+      "stage": "counter_argument",
+      "sequence": 50,
+      "bridge": "关于维持现状的代价：",
+      "target_option_ids": [
+        "deny"
+      ],
+      "claim_ids": [
+        "open-error",
+        "view-efficiency"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果人工评审本身也有偏差，完全不采用 AI 是更好的选择吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "你反对 AI 初筛，但人工初筛也有误差和偏见；如果拒绝 AI 会让现有误差继续存在，你仍然反对吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "counter-deny-assisted",
+      "stage": "counter_argument",
+      "sequence": 60,
+      "bridge": "如果 AI 只做辅助排序：",
+      "target_option_ids": [
+        "deny"
+      ],
+      "claim_ids": [
+        "norm-ethics",
+        "view-compromise"
+      ],
+      "source_ids": [
+        "s1"
+      ],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果 AI 不直接淘汰任何人，只是给评审提供参考，你会改变反对吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果 AI 只做辅助聚类、人工保留最终决定，并且排序可审计、可申诉，你仍然认为不应采用吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "condition-evidence",
+      "stage": "condition_change",
+      "sequence": 10,
+      "bridge": "如果把信息的可核验性改一下：",
+      "target_option_ids": [],
+      "claim_ids": [
+        "open-error"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果这些关键数据暂时拿不到，你会怎么处理自己的判断？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果 AI 在不同群体间的误判率、人工复核能否纠错这些关键事实目前都无法核验，你还会维持现在的选择吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "condition-cost",
+      "stage": "condition_change",
+      "sequence": 20,
+      "bridge": "如果把成本承担者换一下：",
+      "target_option_ids": [],
+      "claim_ids": [
+        "view-fairness"
+      ],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "如果学生需要为申诉付出更多时间，你会怎么考虑？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果效率收益归学校，而申诉、举证和时间成本主要由申请者承担，你的选择会改变吗？"
+        }
+      ]
+    }
+  ],
+  "consideration_dimensions": [
+    {
+      "key": "effectiveness",
+      "label": "效果与准确性",
+      "description": "AI 初筛能否准确识别符合条件的申请者，误差率与跨群体差异是否可接受。"
+    },
+    {
+      "key": "fairness",
+      "label": "公平与偏见",
+      "description": "不同学院、专业、家庭背景的申请者是否被系统性压低；程序公平与结果公平。"
+    },
+    {
+      "key": "accountability",
+      "label": "问责与救济",
+      "description": "落选者能否知情、申诉、获得人工重审；谁对错误排序负责。"
+    },
+    {
+      "key": "privacy",
+      "label": "隐私与数据最小化",
+      "description": "成绩、家庭经济状况等敏感数据是否必要、如何保存与使用。"
+    },
+    {
+      "key": "feasibility",
+      "label": "可执行性",
+      "description": "人工复核能力、时间成本与申诉渠道是否支撑这套流程。"
+    }
+  ],
+  "feedback_note": "反馈只检查依据是否覆盖效果、公平、问责、隐私与可执行性，不评价支持/反对/有条件支持的立场对错；不给唯一正确答案。",
+  "related_reading": [
+    {
+      "source_id": "s1",
+      "note": "回看第三条六项基本伦理规范，重点看公平公正、隐私安全、责任担当；第十三条避免偏见歧视。",
+      "priority": 1
+    }
+  ],
   "related_topic_ids": [
     "course-ai",
     "ai-proof"
   ],
-  "status": "published",
-  "version": 5,
-  "reviewer": "演示数据：按 docs/ETHICS.md 内容可靠性清单自查（非正式人工审核记录）",
-  "review_note": "v2：立场简化为支持/反对；事实/观点/假设分层；情境设定与真实来源分离。",
+  "status": "draft",
+  "version": 6,
+  "reviewer": "",
+  "review_note": "v4：按契约 v0 升级为 claims/challenge_groups/judgment_prompt；事实核验为 pending，待人工审核人确认后置 verified 再发布。",
   "sources": [
     {
       "id": "s1",
-      "title": "《新一代人工智能伦理规范》发布（国家新一代人工智能治理专业委员会，2021）",
+      "title": "《新一代人工智能伦理规范》发布（科技部，2021-09-26）",
       "url": "https://www.most.gov.cn/kjbgz/202109/t20210926_177063.html",
+      "publisher": "中华人民共和国科学技术部",
       "source_type": "official",
-      "verified": true,
-      "checked_at": "2026-11-21",
-      "note": "科技部官网全文页"
-    },
-    {
-      "id": "s2",
-      "title": "UNESCO《人工智能伦理问题建议书》中文页",
-      "url": "https://www.unesco.org/zh/artificial-intelligence/recommendation-ethics",
-      "source_type": "official",
-      "verified": false,
-      "checked_at": "",
-      "note": "待核实：链接与内容需人工确认后标记为已核验"
+      "published_at": "2021-09-26",
+      "checked_at": "2026-12-02",
+      "language": "zh-CN"
     }
-  ],
-  "question": "AI 初筛把“谁进入人工复核”的决定交给了一个排序模型。它节省的是评审的时间，承担风险的却是被排在后 80% 的申请人。当决策的高利害性遇上不透明的误差分布，效率收益与公平风险应如何权衡？"
+  ]
 }

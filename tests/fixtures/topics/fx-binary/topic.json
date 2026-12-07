@@ -1,0 +1,303 @@
+{
+  "schema_version": 2,
+  "id": "fx-binary",
+  "title": "测试议题：是否采用 AI 初筛？",
+  "domain": "ai",
+  "summary": "测试夹具议题，仅用于自动化测试。",
+  "context": "这是测试夹具，不对应真实情境。",
+  "judgment_prompt": "你的初步判断是？",
+  "stakeholders": [
+    {
+      "role": "学生",
+      "interest": "公平"
+    }
+  ],
+  "options": [
+    {
+      "id": "support",
+      "label": "支持",
+      "kind": "stance"
+    },
+    {
+      "id": "oppose",
+      "label": "反对",
+      "kind": "stance"
+    }
+  ],
+  "claims": [
+    {
+      "id": "fact-key",
+      "kind": "fact",
+      "label": "关键事实",
+      "text": "测试情境：试点规模约 800 份。",
+      "verification": "pending",
+      "is_key": true,
+      "check_level": "quote_checked",
+      "source_refs": [
+        {
+          "source_id": "s1",
+          "locator": "第 2 段"
+        }
+      ],
+      "verification_note": "待人工审核"
+    },
+    {
+      "id": "fact-disputed",
+      "kind": "fact",
+      "label": "有争议的数字",
+      "text": "测试情境：误差率说法不一。",
+      "verification": "disputed",
+      "is_key": false,
+      "check_level": "metadata_checked",
+      "source_refs": [
+        {
+          "source_id": "s1",
+          "locator": "表 1"
+        },
+        {
+          "source_id": "s2",
+          "locator": "第 3 段"
+        }
+      ],
+      "dispute_note": "两份来源给出的数字不一致"
+    },
+    {
+      "id": "view-a",
+      "kind": "opinion",
+      "label": "一方观点",
+      "text": "support一方看重效率。",
+      "verification": "not_applicable",
+      "source_refs": [],
+      "holder": "测试中的一方"
+    },
+    {
+      "id": "assume-1",
+      "kind": "assumption",
+      "label": "假设",
+      "text": "假设申诉渠道可用。",
+      "verification": "not_applicable",
+      "source_refs": [],
+      "basis": "情境设定"
+    }
+  ],
+  "challenge_groups": [
+    {
+      "group_key": "clarify-1",
+      "stage": "clarification",
+      "sequence": 10,
+      "bridge": "",
+      "target_option_ids": [],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）你最看重的是哪一个标准？"
+        },
+        {
+          "intensity": 2,
+          "text": "你最看重的是哪一个标准？"
+        }
+      ]
+    },
+    {
+      "group_key": "clarify-defer-1",
+      "stage": "clarification",
+      "sequence": 20,
+      "bridge": "关于你还需要的信息：",
+      "target_option_ids": [
+        "undecided"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）还缺哪方面的信息？"
+        },
+        {
+          "intensity": 2,
+          "text": "还缺哪方面的信息？"
+        }
+      ]
+    },
+    {
+      "group_key": "clarify-defer-2",
+      "stage": "clarification",
+      "sequence": 30,
+      "bridge": "",
+      "target_option_ids": [
+        "undecided"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）哪条信息确认后最可能改变你的看法？"
+        },
+        {
+          "intensity": 2,
+          "text": "哪条信息确认后最可能改变你的看法？"
+        }
+      ]
+    },
+    {
+      "group_key": "cond-1",
+      "stage": "condition_change",
+      "sequence": 10,
+      "bridge": "换一个条件",
+      "target_option_ids": [],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）如果规模扩大十倍，你的判断会变吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果规模扩大十倍，你的判断会变吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "cond-2",
+      "stage": "condition_change",
+      "sequence": 20,
+      "bridge": "",
+      "target_option_ids": [],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）如果增加申诉渠道，你的判断会变吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "如果增加申诉渠道，你的判断会变吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "ca-support-1",
+      "stage": "counter_argument",
+      "sequence": 10,
+      "bridge": "先看反对一方最强的理由",
+      "target_option_ids": [
+        "support"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）误判落在谁身上？"
+        },
+        {
+          "intensity": 2,
+          "text": "误判落在谁身上？"
+        }
+      ]
+    },
+    {
+      "group_key": "ca-support-2",
+      "stage": "counter_argument",
+      "sequence": 20,
+      "bridge": "",
+      "target_option_ids": [
+        "support"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）效率收益归谁？"
+        },
+        {
+          "intensity": 2,
+          "text": "效率收益归谁？"
+        }
+      ]
+    },
+    {
+      "group_key": "ca-oppose-1",
+      "stage": "counter_argument",
+      "sequence": 10,
+      "bridge": "先看支持一方最强的理由",
+      "target_option_ids": [
+        "oppose"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）人工评审就没有偏差吗？"
+        },
+        {
+          "intensity": 2,
+          "text": "人工评审就没有偏差吗？"
+        }
+      ]
+    },
+    {
+      "group_key": "ca-oppose-2",
+      "stage": "counter_argument",
+      "sequence": 20,
+      "bridge": "",
+      "target_option_ids": [
+        "oppose"
+      ],
+      "claim_ids": [],
+      "source_ids": [],
+      "variants": [
+        {
+          "intensity": 1,
+          "text": "（温和）拒绝工具的代价由谁承担？"
+        },
+        {
+          "intensity": 2,
+          "text": "拒绝工具的代价由谁承担？"
+        }
+      ]
+    }
+  ],
+  "consideration_dimensions": [
+    {
+      "key": "fairness",
+      "label": "公平"
+    }
+  ],
+  "feedback_note": "两种立场都合理。",
+  "related_reading": [],
+  "related_topic_ids": [],
+  "status": "published",
+  "version": 1,
+  "reviewer": "测试",
+  "review_note": "测试夹具",
+  "sources": [
+    {
+      "id": "s1",
+      "title": "测试来源一（虚构）",
+      "url": "https://example.org/a",
+      "publisher": "测试出版方",
+      "source_type": "report",
+      "published_at": "2026-01-01",
+      "checked_at": "2026-12-02",
+      "language": "zh-CN"
+    },
+    {
+      "id": "s2",
+      "title": "测试来源二（虚构）",
+      "url": "https://example.org/b",
+      "publisher": "测试媒体",
+      "source_type": "news",
+      "published_at": "2026-02-01",
+      "checked_at": "2026-12-02",
+      "language": "zh-CN"
+    }
+  ]
+}
