@@ -32,7 +32,30 @@ from .models import (
 
 from .debate.orchestrator import stance_label
 
-AGE_GROUPS = ("18-22", "23-30", "31-45", "46+")
+AGE_GROUPS = ("<18", "18-25", "25-40", "40-60", "60+")
+AGE_BOUNDS = ((18, "<18"), (25, "18-25"), (40, "25-40"), (60, "40-60"))
+
+
+def age_group_of(age: int) -> str:
+    """按精确年龄归入统计年龄段。"""
+    for upper, name in AGE_BOUNDS:
+        if age < upper:
+            return name
+    return "60+"
+
+
+def migrate_age_groups(db: DBSession) -> int:
+    """旧年龄段取值 → 新分组；有精确年龄的以年龄为准。"""
+    legacy = {"18-22": "18-25", "23-30": "25-40", "31-45": "25-40", "46+": "60+"}
+    changed = 0
+    for u in db.query(User).filter(User.age_group != "").all():
+        new = age_group_of(u.age) if u.age else legacy.get(u.age_group, "")
+        if new and new != u.age_group:
+            u.age_group = new
+            changed += 1
+    if changed:
+        db.commit()
+    return changed
 GENDERS = ("male", "female", "other")
 CERTAINTY_LABELS = {
     "more_certain": "更笃定自身立场",
@@ -547,6 +570,7 @@ def my_debates_history(db: DBSession, user_id: int, include_messages: bool = Tru
                 "opponent_nickname": opponent.nickname if opponent else "",
                 "opponent_kind": opponent.kind if opponent else "",
                 "opponent_stance": opponent.stance if opponent else "",
+                "messages_purged": bool(d.messages_purged),
                 "rounds": {
                     "mine": db.query(DebateMessage)
                     .filter(DebateMessage.debate_id == d.id, DebateMessage.side == p.side, DebateMessage.kind == "user")

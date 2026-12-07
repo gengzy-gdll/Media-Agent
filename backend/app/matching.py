@@ -357,6 +357,7 @@ def purge_debate_messages_if_needed(db: DBSession, debate: Debate, consents_by_u
     db.query(DebateMessage).filter(DebateMessage.debate_id == debate.id).delete(
         synchronize_session=False
     )
+    debate.messages_purged = True
     db.commit()
     return True
 

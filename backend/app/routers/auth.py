@@ -36,6 +36,7 @@ def user_payload(user: User, db: DBSession | None = None) -> dict:
         "id": user.id,
         "username": user.username,
         "nickname": user.nickname or user.username,
+        "age": user.age,
         "age_group": user.age_group,
         "gender": user.gender,
         "bio": user.bio,

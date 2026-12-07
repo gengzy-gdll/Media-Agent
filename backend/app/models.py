@@ -39,7 +39,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(200))
     salt: Mapped[str] = mapped_column(String(64))
     nickname: Mapped[str] = mapped_column(String(40), default="")
-    age_group: Mapped[str] = mapped_column(String(16), default="")  # 18-22|23-30|31-45|46+，可选
+    age: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 精确年龄，可选；用于分组统计
+    age_group: Mapped[str] = mapped_column(String(16), default="")  # 由 age 推导的统计分组
     gender: Mapped[str] = mapped_column(String(16), default="")  # male|female|other，可选
     bio: Mapped[str] = mapped_column(String(200), default="")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -169,6 +170,7 @@ class Debate(Base):
     # 时限：到 deadline 即自动结束（end_reason=timeout）。人机 30h，人人默认 10 分钟，可申请延长。
     deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     extension_request: Mapped[dict] = mapped_column(JSON, default=dict)  # {"side","minutes"} 待对手确认
+    messages_purged: Mapped[bool] = mapped_column(Boolean, default=False)  # 结束后因权限未保留发言
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

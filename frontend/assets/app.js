@@ -17,7 +17,7 @@
 
   const DOMAIN_NAMES = { ai: "AI 与治理", tech: "科技与知识", society: "社会与规则", daily: "日常与校园" };
   const INTENSITY_NAMES = { gentle: "温和", balanced: "平衡", sharp: "犀利" };
-  const GROUP_NAMES = { "18-22": "18–22 岁", "23-30": "23–30 岁", "31-45": "31–45 岁", "46+": "46 岁及以上", male: "男", female: "女", other: "其他" };
+  const GROUP_NAMES = { "<18": "18 岁以下", "18-25": "18–25 岁", "25-40": "25–40 岁", "40-60": "40–60 岁", "60+": "60 岁以上", male: "男", female: "女", other: "其他" };
   const CERTAINTY_NAMES = {
     more_certain: "更笃定自身立场",
     no_change: "没什么变化",
@@ -304,21 +304,7 @@
           <div class="prose q-text">${esc(t.question || "")}</div>
           <div class="layer-tag">你的立场</div>
           <div class="stance-stage compact judge" id="stance-stage">${stanceStageHtml(t)}</div>
-          <div id="reason-box" style="display:none">
-            <label class="field"><span>你的理由（会被 Agent 认真对待）</span>
-              <textarea id="reason-input" maxlength="1000" placeholder="可填写你的理由"></textarea>
-            </label>
-            <div class="session-controls">
-              <button class="btn btn-primary btn-lg" id="btn-start">开始判断</button>
-              <span class="faint">强度：
-                <select id="intensity-sel" style="width:110px;display:inline-block">
-                  <option value="gentle">温和</option>
-                  <option value="balanced" selected>平衡</option>
-                  <option value="sharp">犀利</option>
-                </select>
-              </span>
-            </div>
-          </div>
+          <p class="faint judge-hint" id="judge-hint"></p>
         </div>
 
         <div class="layer" data-sec="wall">
@@ -355,29 +341,32 @@
     showSec(openSec === "wall" ? "wall" : "context");
 
     // 立场选择
-    let picked = "";
+    // 议题判断：点选立场即记录，不弹任何内容；辩论只从辩论广场进入
     const stage = document.getElementById("stance-stage");
+    if (S.user) {
+      API.myStats().then((m) => {
+        const last = (m.sessions || []).find((x) => x.topic_id === t.id);
+        if (last && last.initial_stance) {
+          const c = stage.querySelector(`[data-key="${last.initial_stance}"]`);
+          if (c) c.classList.add(last.initial_stance === "support" ? "selected-support" : "selected-oppose");
+        }
+      }).catch(() => {});
+    }
+    const hint = document.getElementById("judge-hint");
     stage.querySelectorAll(".stance-card").forEach((card) => {
-      card.onclick = () => {
+      card.onclick = async () => {
+        if (!requireAuth("记录判断前请先登录")) return;
+        const key = card.dataset.key;
         stage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
-        picked = card.dataset.key;
-        card.classList.add(picked === "support" ? "selected-support" : "selected-oppose");
-        document.getElementById("reason-box").style.display = "block";
-        document.getElementById("reason-input").focus();
+        try {
+          const s = await API.createSession(t.id, { intensity: "balanced" });
+          await API.judgment(s.id, key, "");
+          stage.querySelectorAll(".stance-card").forEach((c) => c.classList.toggle(c.dataset.key === key ? (key === "support" ? "selected-support" : "selected-oppose") : "", c.dataset.key === key));
+          if (hint) { hint.textContent = "已记录你的判断"; setTimeout(() => { hint.textContent = ""; }, 2000); }
+          toast("已记录你的判断", "ok");
+        } catch (e) { handleErr(e); }
       };
     });
-    document.getElementById("btn-start").onclick = async () => {
-      if (!requireAuth("开始判断前请先登录")) return;
-      if (!picked) { toast("请先选择立场", "err"); return; }
-      const reason = document.getElementById("reason-input").value.trim();
-      try {
-        const intensity = document.getElementById("intensity-sel").value;
-        const s = await API.createSession(t.id, { intensity });
-        await API.judgment(s.id, picked, reason);
-        toast("初始判断已提交", "ok");
-        location.hash = `#/session/${s.id}`;
-      } catch (e) { handleErr(e); }
-    };
 
     // 观点墙
     document.querySelectorAll("[data-like]").forEach((btn) => {
@@ -1087,22 +1076,20 @@
     }
 
     $app().innerHTML = `
-      <div class="session-shell">
+      <div class="session-shell debate-page ${d.status === "finished" ? "is-finished" : ""}">
         <div class="page-head">
           <h2 class="page-title">${esc(t.title)}</h2>
         </div>
         <div class="debate-duel">
           <div class="duel-side">
-            <div class="s-name">${esc(me.nickname || "我")}</div>
-            <div class="s-stance">${stanceChip(t, me.stance)}</div>
+            <div class="s-row"><span class="s-name">${esc(me.nickname || "我")}</span>${stanceChip(t, me.stance)}</div>
           </div>
           <div class="duel-mid">
             <div class="duel-vs">vs</div>
             ${d.status === "active" && deadlineMs ? `<div class="duel-clock" id="deb-clock">${fmtClock(remainMs())}</div>` : ""}
           </div>
           <div class="duel-side">
-            <div class="s-name">${esc(opp.nickname || "对方")}</div>
-            <div class="s-stance">${stanceChip(t, opp.stance)}</div>
+            <div class="s-row"><span class="s-name">${esc(opp.nickname || "对方")}</span>${stanceChip(t, opp.stance)}</div>
           </div>
         </div>
         <div class="card">
@@ -1385,9 +1372,9 @@
       const topic = topicOf(dv.topic_id);
       return `
       <div class="history-item debate-item">
-        <span class="h-time faint">${fmtTime(dv.created_at)}</span>
-        <div class="h-row">
+        <div class="h-row h-head">
           <span class="h-title">${esc(dv.topic_title)}</span>
+          <span class="h-time faint">${fmtTime(dv.created_at)}</span>
         </div>
         <div class="h-row h-tags">
           <span class="chip chip-violet">${dv.mode === "agent" ? "人机辩论" : "人人辩论"}</span>
@@ -1395,7 +1382,9 @@
           ${stanceChip(topic, dv.stance)}
           ${dv.stance_after ? `<span class="faint">→</span>${stanceChip(topic, dv.stance_after)}` : ""}
         </div>
-        <div class="h-detail">对手：${esc(dv.opponent_nickname || "—")}</div>
+        <div class="h-detail h-foot-row"><span>对手：${esc(dv.opponent_nickname || "—")}</span>
+          ${dv.status === "active" ? `<a class="btn btn-sm" href="#/debate/${esc(dv.id)}">回到房间</a>` : ""}
+        </div>
         ${(dv.messages || []).length ? `
         <details class="debate-msgs" style="margin-top:10px">
           <summary class="faint" style="cursor:pointer">回看全部 ${dv.messages.length} 条发言</summary>
@@ -1406,8 +1395,7 @@
                 ${esc(m.content)}
               </div>`).join("")}
           </div>
-        </details>` : dv.status === "finished" ? '<div class="faint" style="margin-top:8px">（因双方数据权限设置，发言未保留）</div>' : ""}
-        ${dv.status === "active" ? `<div class="h-foot"><a class="btn btn-sm" href="#/debate/${esc(dv.id)}">回到房间</a></div>` : ""}
+        </details>` : dv.status === "finished" && dv.messages_purged ? '<div class="faint" style="margin-top:8px">（因双方数据权限设置，发言未保留）</div>' : ""}
       </div>`;
     };
 
@@ -1459,38 +1447,33 @@
       const tid = sub.slice("groups/".length);
       const t = topicOf(tid);
       if (!t) { $app().innerHTML = '<div class="empty">议题不存在</div>'; return; }
-      const [byAge, byGender] = await Promise.all([
-        API.topicStats(tid, "age_group").catch(() => null),
-        API.topicStats(tid, "gender").catch(() => null),
-      ]);
-      const opts = t.options || [];
-      const table = (g) => {
-        if (!g) return '<p class="faint">加载失败</p>';
-        const rows = (g.groups || []).map((grp) => `
+      const by = ["age_group", "gender"].includes(q.by) ? q.by : "age_group";
+      const g = await API.topicStats(tid, by).catch(() => null);
+      const opts = (t.options || []).slice(0, 2);
+      const colName = (key) => ({ support: "支持", oppose: "反对" }[key] || key);
+      const head = `<th>人数</th>${opts.map((o) => `<th>初始${colName(o.key)}</th>`).join("")}${opts.map((o) => `<th>辩论后${colName(o.key)}</th>`).join("")}`;
+      let rows = "";
+      if (g) {
+        rows = (g.groups || []).map((grp) => `
           <tr><td>${esc(GROUP_NAMES[grp.group] || grp.group)}</td><td>${grp.n}</td>
             ${opts.map((o) => `<td>${(grp.initial || {})[o.key] || 0}</td>`).join("")}
             ${opts.map((o) => `<td>${(grp.final || {})[o.key] || 0}</td>`).join("")}
           </tr>`).join("");
-        const span = opts.length;
-        return `<div class="table-wrap"><table class="list demo-table">
-          <thead>
-            <tr><th rowspan="2">分组</th><th rowspan="2">人数</th><th colspan="${span}">初始立场</th><th colspan="${span}">辩论后立场</th></tr>
-            <tr>${opts.map((o) => `<th>${esc(o.label)}</th>`).join("")}${opts.map((o) => `<th>${esc(o.label)}</th>`).join("")}</tr>
-          </thead>
-          <tbody>${rows || `<tr><td colspan="${2 + span * 2}" class="faint">暂无已披露该信息的用户</td></tr>`}</tbody></table></div>`;
-      };
+      }
       $app().innerHTML = `
         <div class="subbar"><a class="back" href="#/stats/groups">返回</a></div>
-        <div class="page-head"><h2 class="page-title">人口统计学分组</h2><p class="muted">${esc(t.title)}</p></div>
-        <section class="card demo-block">
-          <h3 class="demo-h">按年龄段</h3>
-          ${table(byAge)}
-        </section>
-        <section class="card demo-block">
-          <h3 class="demo-h">按性别</h3>
-          ${table(byGender)}
-        </section>
-        <p class="faint" style="margin-top:10px">未披露年龄或性别的用户不参与对应分组统计。</p>`;
+        <div class="page-head"><h2 class="page-title">${esc(t.title)}</h2></div>
+        <div class="seg period-seg" id="demo-seg">
+          <a class="${by === "age_group" ? "on" : ""}" href="#/stats/groups/${esc(tid)}?by=age_group">按年龄段分组</a>
+          <a class="${by === "gender" ? "on" : ""}" href="#/stats/groups/${esc(tid)}?by=gender">按性别分组</a>
+        </div>
+        <div class="card" style="margin-top:14px">
+          ${g ? `<div class="table-wrap"><table class="list demo-table">
+            <thead><tr><th>分组</th>${head}</tr></thead>
+            <tbody>${rows || '<tr><td colspan="6" class="faint">暂无已披露该信息的用户</td></tr>'}</tbody>
+          </table></div>` : '<p class="faint">加载失败</p>'}
+          <p class="faint" style="margin:10px 0 0">未披露年龄或性别的用户不参与对应分组统计。</p>
+        </div>`;
       return;
     }
 
@@ -1506,6 +1489,8 @@
           e.stopPropagation();
           const full = b.closest(".history-item").querySelector(".trail-full");
           const open = full.style.display !== "none";
+          const item = b.closest(".history-item");
+          item.querySelector("[data-trail]").style.display = open ? "" : "none";
           full.style.display = open ? "none" : "block";
           b.textContent = open ? "查看详情" : "收起";
         };
@@ -1539,8 +1524,8 @@
       <div class="jump-list" style="margin-top:18px">
         <a class="jump-item" href="#/stats/detail"><span class="ji-main"><span class="ji-title">详细统计</span></span><span class="ji-go">›</span></a>
         <a class="jump-item" href="#/stats/groups"><span class="ji-main"><span class="ji-title">群体分布</span></span><span class="ji-go">›</span></a>
-        <a class="jump-item" href="#/stats/sessions"><span class="ji-main"><span class="ji-title">我的判断历史</span><span class="ji-sub">${mine.sessions.length} 条</span></span><span class="ji-go">›</span></a>
-        <a class="jump-item" href="#/stats/debates"><span class="ji-main"><span class="ji-title">我的辩论历史</span><span class="ji-sub">${mine.debates.length} 条</span></span><span class="ji-go">›</span></a>
+        <a class="jump-item" href="#/stats/sessions"><span class="ji-main"><span class="ji-title">我的判断历史</span></span><span class="ji-go">›</span></a>
+        <a class="jump-item" href="#/stats/debates"><span class="ji-main"><span class="ji-title">我的辩论历史</span></span><span class="ji-go">›</span></a>
       </div>`;
   }
 
@@ -1563,7 +1548,6 @@
     S.unread = notifs.unread;
     renderNav();
 
-    const AGE_GROUPS = ["", "18-22", "23-30", "31-45", "46+"];
     const GENDERS = [["", "不填写"], ["male", "男"], ["female", "女"], ["other", "其他"]];
     const notifItem = (n) => `
       <div class="history-item" style="${n.read ? "opacity:.6" : ""}" ${n.ref_id ? `data-ref="${esc(n.ref_id)}" data-type="${esc(n.type)}"` : ""}>
@@ -1578,10 +1562,8 @@
       <div class="card">
         <h3 class="card-title">个人资料</h3>
         <label class="field"><span>昵称</span><input type="text" id="pf-nick" maxlength="20" value="${esc(profile.nickname)}" /></label>
-        <label class="field"><span>年龄段（选填，仅用于匿名分组统计）</span>
-          <select id="pf-age">
-            ${AGE_GROUPS.map((g) => `<option value="${g}" ${profile.age_group === g ? "selected" : ""}>${g || "不填写"}</option>`).join("")}
-          </select>
+        <label class="field"><span>年龄（选填，仅用于匿名分组统计）</span>
+          <input type="number" id="pf-age" min="1" max="120" placeholder="不填写" value="${profile.age ?? ""}" style="width:120px" />
         </label>
         <label class="field"><span>性别（选填，仅用于匿名分组统计）</span>
           <select id="pf-gender">
@@ -1657,10 +1639,10 @@
           <span class="admin-entry-go">前往 ›</span>
         </a>` : ""}
         <div class="jump-list" style="margin-top:14px">
-          <a class="jump-item" href="#/me/profile"><span class="ji-main"><span class="ji-title">个人资料</span><span class="ji-sub">昵称 · 年龄段 · 签名</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/me/privacy"><span class="ji-main"><span class="ji-title">数据权限与消息提醒</span><span class="ji-sub">匿名统计与提醒开关</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/me/messages"><span class="ji-main"><span class="ji-title">消息提醒</span><span class="ji-sub">${notifs.unread ? `${notifs.unread} 条未读` : "全部已读"}</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/me/account"><span class="ji-main"><span class="ji-title">数据与账户</span><span class="ji-sub">删除记录 · 退出登录</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/profile"><span class="ji-main"><span class="ji-title">个人资料</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/privacy"><span class="ji-main"><span class="ji-title">数据权限与消息提醒</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/messages"><span class="ji-main"><span class="ji-title">消息提醒</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/account"><span class="ji-main"><span class="ji-title">数据与账户</span></span><span class="ji-go">›</span></a>
         </div>`;
     }
 
@@ -1669,7 +1651,7 @@
       try {
         const d = await API.patchProfile({
           nickname: document.getElementById("pf-nick").value.trim(),
-          age_group: document.getElementById("pf-age").value,
+          age: document.getElementById("pf-age").value ? Number(document.getElementById("pf-age").value) : null,
           gender: document.getElementById("pf-gender").value,
           bio: document.getElementById("pf-bio").value.trim(),
         });
@@ -1909,8 +1891,8 @@
         </div>
         ${topicsCard}
         <div class="jump-list" style="margin-top:18px">
-          <a class="jump-item" href="#/admin/moderation"><span class="ji-main"><span class="ji-title">观点墙治理</span><span class="ji-sub">查看并隐藏观点</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/admin/logs"><span class="ji-main"><span class="ji-title">审核日志与用户</span><span class="ji-sub">日志 ${logs.length} 条 · 用户 ${users.length}</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/admin/moderation"><span class="ji-main"><span class="ji-title">观点墙治理</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/admin/logs"><span class="ji-main"><span class="ji-title">审核日志与用户</span></span><span class="ji-go">›</span></a>
         </div>`;
     }
 
