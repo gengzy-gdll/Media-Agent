@@ -940,7 +940,7 @@ table.list.demo-table th:first-child, table.list.demo-table td:first-child { tex
 .duel-side .s-stance { margin-top: 0; }
 /* 辩论页：整体不超出视口，聊天框占剩余高度 */
 .debate-duel { padding: 0 18px 12px; margin-bottom: 12px; grid-template-columns: 1fr auto 1fr; grid-template-rows: auto auto; row-gap: 6px; }
-.debate-page .duel-side, .debate-page .duel-vs { align-self: center; padding-top: 10px; box-sizing: border-box; }
+.debate-page .duel-side, .debate-page .duel-vs { align-self: center; padding-top: 23px; box-sizing: border-box; }
 .debate-page .duel-clock { padding-top: 4px; }
 .debate-page .duel-side, .debate-page .duel-vs { grid-row: 1; }
 .debate-page .duel-side:first-of-type { grid-column: 1; }
