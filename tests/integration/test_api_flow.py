@@ -141,14 +141,24 @@ def test_challenge_prompt_orders_argument_before_suggestions(client, layered_mod
     initial = client.post(
         f"{path}/judgment", json={"stance": "oppose", "reason": "难以指导研究"}, headers=headers
     )
-    followup = client.post(f"{path}/messages", json={"text": "我仍重视可解释性。"}, headers=headers)
+    hypothetical = "假设能解释关键步骤，我在该假设下支持，原判断仍保留。"
+    followup = client.post(f"{path}/messages", json={"text": hypothetical}, headers=headers)
     assert initial.status_code == followup.status_code == 200
     assert len(calls) == 2
     for call in calls:
-        assert "[task, agent_stance, evidence_ids, reply, position, challenge]" in call["system"]
-        assert "先写完 reply、position 和 challenge" in call["system"]
-        assert "用户立场：oppose（暂不算是）" in call["system"]
-        assert "反方立场：support（是，仍是进步）" in call["system"]
+        system = call["system"]
+        assert "[task, agent_stance, evidence_ids, reply, position, challenge]" in system
+        assert system.index("【本轮范围】") < system.index("【材料与推断】")
+        assert system.index("【材料与推断】") < system.index("先写完 reply、position 和 challenge")
+        assert "前轮反方的推断仍是待检验的" in system
+        assert "进入复核、最终通过、最终拒绝是不同结果" in system
+        assert "依据未知时优先提出可比较的核查办法" in system
+        assert "页面会标注「反方 Agent」" in system
+        assert "正文省略角色自我介绍" in system
+        assert "用户立场：oppose（暂不算是）" in system
+        assert "反方立场：support（是，仍是进步）" in system
+    assert calls[-1]["history"][0] == {"role": "user", "content": "难以指导研究"}
+    assert calls[-1]["user_content"] == orchestrator.guardrails.wrap_untrusted(hypothetical)
 
 
 @pytest.mark.parametrize("shape", ["list", "named", "extra_branches"])
