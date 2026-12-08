@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session as DBSession
 
@@ -32,6 +32,11 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:20]
 
 
+def _as_utc(dt: datetime) -> datetime:
+    """SQLite 读回的 datetime 不带时区；库内一律按 UTC 解释。"""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
 def create_agent_debate(
     db: DBSession,
     topic: Topic,
@@ -47,9 +52,11 @@ def create_agent_debate(
         mode="agent",
         status="active",
         intensity=intensity if intensity in config.INTENSITIES else "balanced",
-        max_rounds=max(
+        # 0 = 不限轮数（由用户决定何时结束）；其余按配置范围 clamp
+        max_rounds=0 if int(max_rounds) <= 0 else max(
             config.MIN_CHALLENGE_ROUNDS, min(config.MAX_CHALLENGE_ROUNDS, int(max_rounds))
         ),
+        deadline=utcnow() + timedelta(seconds=config.AGENT_DEBATE_SECONDS),
     )
     db.add(debate)
     db.flush()
@@ -133,6 +140,7 @@ def join_lobby(
         status="active",
         intensity="balanced",
         max_rounds=config.DEFAULT_CHALLENGE_ROUNDS,
+        deadline=utcnow() + timedelta(seconds=config.HUMAN_DEBATE_SECONDS),
     )
     db.add(debate)
     db.flush()
@@ -258,6 +266,55 @@ def opponent_of(db: DBSession, participant: DebateParticipant) -> DebateParticip
     )
 
 
+def expire_if_due(db: DBSession, debate: Debate) -> bool:
+    """超过 deadline 的进行中辩论立即结束；返回本次是否刚结束。"""
+    if debate.status != "active" or debate.deadline is None:
+        return False
+    if utcnow() <= _as_utc(debate.deadline):
+        return False
+    debate.status = "finished"
+    debate.end_reason = "timeout"
+    debate.finished_at = utcnow()
+    debate.extension_request = {}
+    for p in debate_participants(db, debate.id).values():
+        p.finished = True
+    return True
+
+
+def request_extension(db: DBSession, debate: Debate, applicant: DebateParticipant, minutes: int) -> None:
+    """剩余 ≤ EXTEND_REMIND_SECONDS 时，一方可向对手申请延长 minutes 分钟。"""
+    if debate.mode != "human":
+        raise ValueError("只有人人辩论可以申请延长")
+    if debate.status != "active" or debate.deadline is None:
+        raise ValueError("辩论已结束")
+    if (_as_utc(debate.deadline) - utcnow()).total_seconds() > config.EXTEND_REMIND_SECONDS:
+        raise ValueError("剩余时间多于 2 分钟，暂不能申请延长")
+    if minutes < 1 or minutes > config.MAX_EXTEND_MINUTES:
+        raise ValueError(f"延长时长须为 1–{config.MAX_EXTEND_MINUTES} 的整数分钟")
+    debate.extension_request = {"side": applicant.side, "minutes": int(minutes)}
+    opp = opponent_of(db, applicant)
+    if opp is not None and opp.user_id is not None:
+        notify.notify(
+            db, opp.user_id, "turn",
+            f"对方申请将本场辩论延长 {int(minutes)} 分钟，请回到辩论房间处理",
+            debate.id,
+        )
+
+
+def answer_extension(db: DBSession, debate: Debate, responder: DebateParticipant, accept: bool) -> bool:
+    """对手答复；同意则 deadline 顺延。返回是否生效。"""
+    req = dict(debate.extension_request or {})
+    if not req or req.get("side") == responder.side:
+        raise ValueError("没有待处理的延长申请")
+    debate.extension_request = {}
+    if not accept:
+        return False
+    if debate.status != "active" or debate.deadline is None:
+        raise ValueError("辩论已结束")
+    debate.deadline = _as_utc(debate.deadline) + timedelta(minutes=int(req.get("minutes", 0)))
+    return True
+
+
 def notify_turn(db: DBSession, debate: Debate, speaker: DebateParticipant) -> None:
     """人 vs 人：发言后提醒对手轮到他。"""
     if debate.mode != "human":
@@ -300,6 +357,7 @@ def purge_debate_messages_if_needed(db: DBSession, debate: Debate, consents_by_u
     db.query(DebateMessage).filter(DebateMessage.debate_id == debate.id).delete(
         synchronize_session=False
     )
+    debate.messages_purged = True
     db.commit()
     return True
 

@@ -143,3 +143,78 @@ class TestStatistics:
         weekly = aggregates.weekly_report(db, u.id)
         assert weekly["participated"] == 1
         assert weekly["certainty_understand"] == 1
+
+    def test_after_debate_distribution_defaults_to_initial_and_gender_group(self, client, db):
+        """辩论后立场分布：未辩论者沿用初始立场；性别分组时未披露者不计入。"""
+        from app.models import Topic
+
+        topic_id = "t-" + uuid.uuid4().hex[:8]
+        db.add(Topic(id=topic_id, title="测试议题", summary="s", context="c", question="q",
+                     options=[{"key": "support", "label": "支持"}, {"key": "oppose", "label": "反对"}]))
+        db.commit()
+        viewer = register_user(client)
+        # 甲：初始 support，未参与辩论 → 辩论后按 support 计
+        jia = make_user(db, age_group="23-30")
+        jia.gender = "female"
+        make_finished_session(db, jia, topic_id, initial="support", final="oppose", changed=True)
+        # 乙：初始 oppose，参与过一次辩论并把辩论后立场记为 support
+        yi = make_user(db, age_group="23-30")
+        yi.gender = "male"
+        make_finished_session(db, yi, topic_id, initial="oppose", final="oppose", changed=False)
+        # 丙：未披露性别 → 不进入性别分组
+        bing = make_user(db)
+        make_finished_session(db, bing, topic_id, initial="support", final="support", changed=False)
+        db.commit()
+
+        d = __import__("app.models", fromlist=["Debate"]).Debate(
+            id=uuid.uuid4().hex[:20], topic_id=topic_id, mode="human", status="finished",
+            max_rounds=3, finished_at=utcnow(),
+        )
+        db.add(d)
+        db.flush()
+        from app.models import DebateParticipant
+
+        db.add(DebateParticipant(debate_id=d.id, side="A", kind="user", user_id=yi.id, nickname="乙", stance="oppose", stance_after="support"))
+        db.add(DebateParticipant(debate_id=d.id, side="B", kind="user", user_id=jia.id, nickname="甲", stance="support", stance_after=""))
+        db.commit()
+
+        dist = aggregates.topic_distribution(db, topic_id)
+        # 甲（初始 support、未记录辩论后立场）→ support；乙（辩论后 support）→ support；丙（未辩论）→ support
+        assert dist["overall"]["final"]["support"] == 3
+        assert "oppose" not in dist["overall"]["final"]
+
+        api = client.get(f"/api/stats/topics/{topic_id}?group_by=gender", headers=viewer["headers"]).json()
+        names = {g["group"] for g in api["groups"]}
+        assert "male" in names and "female" in names
+        # 丙未披露性别，不进入分组
+        assert sum(g["n"] for g in api["groups"]) == 2
+        # hint 已移除
+        assert "hint" not in api["overall"]
+
+    def test_detail_stats_periods_and_opponent_switch(self, db, topic_id):
+        u = make_user(db)
+        make_finished_session(db, u, topic_id, initial="support", final="oppose", changed=True)
+        db.commit()
+        d = aggregates.detail_stats(db, u.id, "all")
+        assert d["period"] == "all"
+        assert d["sessions_finished"] == 1
+        assert d["switched"] == 1 and d["switched_denominator"] == 1
+        assert d["opponent_switched_denominator"] == 0
+        assert set(d) >= {"topics_joined", "debates_finished", "opinions_posted", "minority"}
+
+    def test_stance_trail_merges_adjacent_and_keeps_order(self, db):
+        from app.models import Debate, DebateParticipant
+
+        tid = "t-" + uuid.uuid4().hex[:8]
+        db.add(__import__("app.models", fromlist=["Topic"]).Topic(
+            id=tid, title="轨迹", summary="s", context="c", question="q",
+            options=[{"key": "support", "label": "支持"}, {"key": "oppose", "label": "反对"}]))
+        u = make_user(db)
+        s = make_finished_session(db, u, tid, initial="support", final="support", changed=False)
+        for i, (stance, after) in enumerate([("support", "oppose"), ("oppose", "support")]):
+            d = Debate(id=uuid.uuid4().hex[:20], topic_id=tid, mode="agent", status="finished", max_rounds=0)
+            db.add(d); db.flush()
+            db.add(DebateParticipant(debate_id=d.id, side="A", kind="user", user_id=u.id, nickname="x", stance=stance, stance_after=after))
+        db.commit()
+        hist = aggregates.my_sessions_history(db, u.id)
+        assert hist[0]["trail"] == ["support", "oppose", "support"]

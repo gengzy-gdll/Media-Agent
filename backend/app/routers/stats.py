@@ -29,24 +29,12 @@ def topic_stats(
 ):
     """群体统计：浏览可看总体计数；登录后可请求年龄段分组（受样本门槛约束）。"""
     topic = _topic_or_404(db, topic_id)
-    if group_by and group_by != "age_group":
-        raise HTTPException(status_code=422, detail="group_by 仅支持 age_group")
+    if group_by and group_by not in ("age_group", "gender"):
+        raise HTTPException(status_code=422, detail="group_by 仅支持 age_group 或 gender")
     if group_by and user is None:
         raise HTTPException(status_code=401, detail="分组统计需登录后查看")
     dist = aggregates.topic_distribution(db, topic_id, group_by=group_by)
     dist["options"] = topic.options
-    overall = dist["overall"]
-    dist["overall"]["hint"] = (
-        None
-        if overall["threshold_met"]
-        else f"样本少于 {config.STAT_MIN_SAMPLE} 人，暂不展示百分比，避免反推个体"
-    )
-    for g in dist.get("groups", []):
-        g["hint"] = (
-            None
-            if g["threshold_met"]
-            else f"该分组样本不足 {config.STAT_MIN_SAMPLE} 人，仅显示计数"
-        )
     return dist
 
 
@@ -72,8 +60,10 @@ def my_stats(
         note = "你已关闭历史与统计权限，判断记录已被清除；重新开启后将重新积累。"
     elif not allow_history:
         note = "历史文本权限已关闭：仅保留判断记录（不含对话文本）。"
+    detail = {p: aggregates.detail_stats(db, user.id, p) for p in ("week", "month", "all")}
     return {
         "profile": profile,
+        "detail": detail,
         "weekly": weekly,
         "weekly_note": None if allow_weekly else "开启数据权限后可生成周报，可在「我的-设置」开启",
         "sessions": sessions,

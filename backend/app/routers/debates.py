@@ -61,7 +61,7 @@ class DebateMessageIn(BaseModel):
 
 
 class DebateFinishIn(BaseModel):
-    reason: str = Field(default="agreed")  # agreed | withdraw | rounds
+    reason: str = Field(default="user")  # user | agreed | withdraw | rounds
 
 
 class StanceAfterIn(BaseModel):
@@ -87,12 +87,12 @@ def create_debate(
     if body.nickname and guardrails.mark_injection_attempt(body.nickname):
         raise HTTPException(status_code=422, detail="昵称包含不当内容")
 
-    max_rounds = body.max_rounds or config.DEFAULT_CHALLENGE_ROUNDS
     nickname = body.nickname or user.nickname or user.username
     if body.mode == "agent":
+        # 人机辩论不设轮数：由用户决定何时结束（max_rounds=0 表示不限）
         debate = matching.create_agent_debate(
             db, topic, user.id, nickname, body.stance,
-            body.intensity or "balanced", max_rounds,
+            body.intensity or "balanced", 0,
         )
         return {"status": "active", "debate": debate_payload(db, debate, topic, user.id)}
     if body.mode == "human":
@@ -191,8 +191,7 @@ def lobby_to_agent(
         raise HTTPException(status_code=409, detail="排队条目已取消")
     topic = db.get(Topic, entry.topic_id)
     debate = matching.convert_lobby_to_agent(
-        db, topic, entry, body.intensity or "balanced",
-        body.max_rounds or config.DEFAULT_CHALLENGE_ROUNDS,
+        db, topic, entry, body.intensity or "balanced", 0,
     )
     return {"status": "active", "debate": debate_payload(db, debate, topic, user.id)}
 
@@ -206,6 +205,8 @@ def get_debate(
     debate = db.get(Debate, debate_id)
     if debate is None or _get_viewer_participation(db, debate_id, user) is None:
         raise HTTPException(status_code=404, detail="辩论不存在")
+    if matching.expire_if_due(db, debate):
+        db.commit()
     topic = db.get(Topic, debate.topic_id)
     payload = debate_payload(db, debate, topic, user.id)
     payload["turn_side"] = matching.current_turn_side(
@@ -225,8 +226,11 @@ def post_debate_message(
     me = _get_viewer_participation(db, debate_id, user)
     if debate is None or me is None:
         raise HTTPException(status_code=404, detail="辩论不存在")
+    if matching.expire_if_due(db, debate):
+        db.commit()
     if debate.status != "active":
-        raise HTTPException(status_code=409, detail="辩论已结束")
+        detail = "时间已到，本场辩论已结束" if debate.end_reason == "timeout" else "辩论已结束"
+        raise HTTPException(status_code=409, detail=detail)
     topic = db.get(Topic, debate.topic_id)
     try:
         content = guardrails.sanitize_user_input(body.content, max_chars=500)
@@ -239,7 +243,7 @@ def post_debate_message(
         raise HTTPException(status_code=409, detail="人机辩论中由你先发言")
     if debate.mode == "human" and turn != me.side:
         raise HTTPException(status_code=409, detail="还没轮到你发言")
-    if matching.user_side_message_count(db, debate.id, me.side) >= debate.max_rounds:
+    if debate.max_rounds > 0 and matching.user_side_message_count(db, debate.id, me.side) >= debate.max_rounds:
         raise HTTPException(status_code=409, detail="你的发言轮数已用完，请结束辩论")
 
     round_no = matching.user_side_message_count(db, debate.id, me.side) + 1
@@ -300,9 +304,11 @@ def finish_debate(
     me = _get_viewer_participation(db, debate_id, user)
     if debate is None or me is None:
         raise HTTPException(status_code=404, detail="辩论不存在")
+    if matching.expire_if_due(db, debate):
+        db.commit()
     if debate.status == "finished":
         raise HTTPException(status_code=409, detail="辩论已结束")
-    if body.reason not in ("agreed", "withdraw", "rounds"):
+    if body.reason not in ("user", "agreed", "withdraw", "rounds"):
         raise HTTPException(status_code=422, detail="reason 取值无效")
 
     from ..models import utcnow
@@ -329,6 +335,54 @@ def finish_debate(
     if purged:
         payload["retention_note"] = "因双方未一致授权保存历史，辩论消息已删除（仅保留结局摘要）"
     return payload
+
+
+class ExtendIn(BaseModel):
+    minutes: int = Field(ge=1, le=config.MAX_EXTEND_MINUTES)
+
+
+@router.post("/{debate_id}/extend")
+def request_extension(
+    debate_id: str,
+    body: ExtendIn,
+    db: DBSession = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    debate = db.get(Debate, debate_id)
+    me = _get_viewer_participation(db, debate_id, user)
+    if debate is None or me is None:
+        raise HTTPException(status_code=404, detail="辩论不存在")
+    if matching.expire_if_due(db, debate):
+        db.commit()
+    try:
+        matching.request_extension(db, debate, me, body.minutes)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    return {"status": "requested", "extension_request": debate.extension_request}
+
+
+@router.post("/{debate_id}/extend/answer")
+def answer_extension(
+    debate_id: str,
+    body: dict,
+    db: DBSession = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    debate = db.get(Debate, debate_id)
+    me = _get_viewer_participation(db, debate_id, user)
+    if debate is None or me is None:
+        raise HTTPException(status_code=404, detail="辩论不存在")
+    accept = bool(body.get("accept"))
+    try:
+        applied = matching.answer_extension(db, debate, me, accept)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    return {
+        "status": "accepted" if applied else "rejected",
+        "deadline": debate_payload(db, debate, db.get(Topic, debate.topic_id), user.id)["deadline"],
+    }
 
 
 @router.post("/{debate_id}/stance-after")

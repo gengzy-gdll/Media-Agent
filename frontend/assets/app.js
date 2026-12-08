@@ -13,11 +13,11 @@
     debateTimer: null,
     bellTimer: null,
     debatesTopic: "",
-    debatesStance: "",
   };
 
   const DOMAIN_NAMES = { ai: "AI 与治理", tech: "科技与知识", society: "社会与规则", daily: "日常与校园" };
   const INTENSITY_NAMES = { gentle: "温和", balanced: "平衡", sharp: "犀利" };
+  const GROUP_NAMES = { "<18": "18 岁以下", "18-25": "18–25 岁", "25-40": "25–40 岁", "40-60": "40–60 岁", "60+": "60 岁以上", male: "男", female: "女", other: "其他" };
   const CERTAINTY_NAMES = {
     more_certain: "更笃定自身立场",
     no_change: "没什么变化",
@@ -41,22 +41,23 @@
 
   const $app = () => document.getElementById("app");
 
-  function toast(msg, type) {
+  function toast(msg, type, duration) {
     const wrap = document.getElementById("toast-wrap");
     const t = document.createElement("div");
     t.className = "toast" + (type ? " " + type : "");
     t.textContent = msg;
     wrap.appendChild(t);
-    setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity .3s"; }, 3600);
-    setTimeout(() => t.remove(), 4000);
+    const ms = duration || 4000;
+    setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity .3s"; }, ms - 400);
+    setTimeout(() => t.remove(), ms);
   }
 
-  function modal(html) {
+  function modal(html, locked) {
     const root = document.getElementById("modal-root");
     const mask = document.createElement("div");
-    mask.className = "modal-mask";
+    mask.className = "modal-mask" + (locked ? " locked" : "");
     mask.innerHTML = `<div class="modal">${html}</div>`;
-    mask.addEventListener("click", (e) => { if (e.target === mask) mask.remove(); });
+    if (!locked) mask.addEventListener("click", (e) => { if (e.target === mask) mask.remove(); });
     root.appendChild(mask);
     return mask;
   }
@@ -73,6 +74,35 @@
     mask.querySelector('[data-x="ok"]').onclick = async () => {
       try { await onOk(); mask.remove(); } catch (e) { toast(e.message, "err"); }
     };
+  }
+
+  /* 分页：renderPaged(list, renderItem, pageSize) → {html, bind}。
+     每页条数由页面高度决定，避免拉长画面；跳转用页码按钮。 */
+  function paginate(list, page, pageSize) {
+    const total = list.length;
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const cur = Math.min(Math.max(1, page), pages);
+    return { total, pages, cur, slice: list.slice((cur - 1) * pageSize, cur * pageSize), pageSize };
+  }
+  function pagerHtml(pg, key) {
+    if (pg.pages <= 1) return "";
+    const btn = (n, label, dis) =>
+      `<button class="pg-btn ${n === pg.cur ? "on" : ""}" data-pg="${key}" data-n="${n}" ${dis ? "disabled" : ""}>${label}</button>`;
+    const nums = [];
+    for (let n = 1; n <= pg.pages; n += 1) {
+      if (pg.pages > 7 && n > 2 && n < pg.pages - 1 && Math.abs(n - pg.cur) > 1) {
+        if (nums[nums.length - 1] !== "…") nums.push("…");
+        continue;
+      }
+      nums.push(n);
+    }
+    return `<div class="pager">${btn(pg.cur - 1, "‹", pg.cur <= 1)}${nums.map((n) => (n === "…" ? '<span class="pg-dots">…</span>' : btn(n, n))).join("")}${btn(pg.cur + 1, "›", pg.cur >= pg.pages)}
+      <span class="pg-info">${pg.cur} / ${pg.pages} 页 · ${pg.total} 条</span></div>`;
+  }
+  function bindPager(root, key, onGo) {
+    root.querySelectorAll(`[data-pg="${key}"]`).forEach((b) => {
+      b.onclick = () => { const n = Number(b.dataset.n); if (n) { onGo(n); } };
+    });
   }
 
   function fmtTime(iso) {
@@ -102,6 +132,7 @@
   function stopTimers() {
     if (S.lobbyTimer) { clearInterval(S.lobbyTimer); S.lobbyTimer = null; }
     if (S.debateTimer) { clearInterval(S.debateTimer); S.debateTimer = null; }
+    if (S.debateClock) { clearInterval(S.debateClock); S.debateClock = null; }
   }
 
   function handleErr(e) {
@@ -172,7 +203,8 @@
   function route() {
     stopTimers();
     const hash = location.hash || "#/";
-    const parts = hash.replace(/^#\//, "").split("/");
+    const [pathPart] = hash.split("?");
+    const parts = pathPart.replace(/^#\//, "").split("/");
     const base = parts[0] || "";
     const sub = parts[1] || "";
     document.body.dataset.theme = themeFor(base, sub);
@@ -185,12 +217,12 @@
     }
     const pages = {
       "": pageHome,
-      topic: () => pageTopic(parts[1]),
+      topic: () => pageTopic(parts[1], parts[2]),
       session: () => pageSession(parts[1]),
       debates: pageDebates,
       debate: () => pageDebate(parts[1]),
-      stats: () => (sub ? pageStatsSub(sub) : pageStats()),
-      me: () => (sub ? pageMeSub(sub) : pageMe()),
+      stats: () => (sub ? pageStatsSub(pathPart.replace(/^#\/stats\/?/, ""), hashQuery()) : pageStats()),
+      me: () => (sub ? pageMeSub(sub, hashQuery()) : pageMe()),
       auth: pageAuth,
       admin: () => (sub ? pageAdminSub(sub) : pageAdmin()),
     };
@@ -199,9 +231,10 @@
     window.scrollTo(0, 0);
   }
 
-  /* 主页用氛围感主背景，跳转子页用轻柔留白背景（*-soft）；
-     topic/session 是议题广场的跳转页，沿用默认枝叶图背景 */
+  /* 主页用氛围感主背景，跳转子页用轻柔虚化的 *-soft 背景；
+     topic/session 是议题广场的跳转页 */
   function themeFor(base, sub) {
+    if (base === "topic" || base === "session") return "garden-soft";
     if (base === "debate") return "river-soft";
     if (base === "debates") return "river";
     if (base === "stats") return sub ? "teal-soft" : "teal";
@@ -246,89 +279,37 @@
   }
 
   /* ================= 议题阅读 ================= */
-  async function pageTopic(id) {
+  async function pageTopic(id, openSec) {
     const t = await API.topic(id);
     let wall = [];
     try { wall = await API.topicOpinions(id); } catch { /* 忽略 */ }
-    const sourceChip = (s) =>
-      s.verified
-        ? `<span class="src-chip src-ok">✓ 已核验</span>`
-        : `<span class="src-chip src-unknown">待核实</span>`;
 
     $app().innerHTML = `
       <div class="read-wrap">
         <div class="read-head">
           <h1>${esc(t.title)}</h1>
         </div>
+        <div class="sec-tabs" id="sec-tabs" role="tablist">
+          <button class="sec-tab active" data-sec="context">相关背景</button>
+          <button class="sec-tab" data-sec="stance">议题判断</button>
+          <button class="sec-tab" data-sec="wall">观点墙</button>
+        </div>
 
-        <div class="layer">
-          <div class="layer-tag">情境与背景</div>
+        <div class="layer active" data-sec="context">
           <div class="prose">${esc(t.context)}</div>
         </div>
 
-        <div class="layer">
-          <div class="layer-tag">可核实的事实</div>
-          ${(t.facts || []).map((f, i) => {
-            const srcs = (f.source_ids || [])
-              .map((sid) => (t.sources || []).find((s) => s.id === sid))
-              .filter(Boolean);
-            return `<div class="fact-item">
-              <span class="no">${i + 1}</span>
-              <div>${esc(f.text)}${srcs
-                .map((s) => ` <a class="src-chip ${s.verified ? "src-ok" : "src-unknown"}" href="${esc(s.url)}" target="_blank" rel="noopener">${s.verified ? "✓" : "?"} ${esc(s.title.slice(0, 18))}${sourceChip(s)}</a>`)
-                .join("")}</div>
-            </div>`;
-          }).join("")}
+        <div class="layer" data-sec="stance">
+          <div class="prose q-text q-question">${esc(t.question || "")}</div>
+          <div class="prose q-text q-repeat">${esc(t.title)}</div>
+          <div class="stance-stage compact judge" id="stance-stage">${stanceStageHtml(t)}</div>
+          <p class="faint judge-hint" id="judge-hint"></p>
         </div>
 
-        <div class="layer">
-          <div class="layer-tag">不同观点</div>
-          ${(t.opinions || []).map((o) => `
-            <div class="voice-card"><b>${esc(o.label)}</b><p>${esc(o.text)}</p></div>`).join("")}
-        </div>
-
-        ${(t.hypotheses || []).length ? `
-        <div class="layer">
-          <div class="layer-tag">尚待核实的问题</div>
-          ${(t.hypotheses || []).map((h) => `
-            <div class="hypo-item">${esc(h.text)}<div class="note">※ ${esc(h.note || "待核实")}</div></div>`).join("")}
-        </div>` : ""}
-
-        ${(t.stakeholders || []).length ? `
-        <div class="layer">
-          <div class="layer-tag">利益相关方</div>
-          <table class="stake-table">
-            ${(t.stakeholders || []).map((s) => `<tr><td>${esc(s.role)}</td><td>${esc(s.interest)}</td></tr>`).join("")}
-          </table>
-        </div>` : ""}
-
-        <div class="layer">
-          <div class="layer-tag">选择你的立场</div>
-          <p class="muted">请选择一项立场并填写理由。</p>
-          <div class="stance-stage" id="stance-stage">${stanceStageHtml(t)}</div>
-          <div id="reason-box" style="display:none">
-            <label class="field"><span>你的理由（会被 Agent 认真对待）</span>
-              <textarea id="reason-input" maxlength="1000" placeholder="可填写你的理由"></textarea>
-            </label>
-            <div class="session-controls">
-              <button class="btn btn-primary btn-lg" id="btn-start">开始判断</button>
-              <span class="faint">强度：
-                <select id="intensity-sel" style="width:110px;display:inline-block">
-                  <option value="gentle">温和</option>
-                  <option value="balanced" selected>平衡</option>
-                  <option value="sharp">犀利</option>
-                </select>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div class="layer">
+        <div class="layer" data-sec="wall">
           <div class="layer-tag">观点墙</div>
-          <p class="muted">分享与该议题相关的观点（200 字内）。展示昵称，不展示账号。</p>
-          <div id="wall-list">
-            ${wall.length ? wall.map((o) => wallItemHtml(o)).join("") : '<div class="empty"><div class="glyph">🪶</div>暂无观点。</div>'}
-          </div>
+          <div id="wall-list"></div>
+          <div id="wall-pager"></div>
           ${S.user ? `
           <div style="display:flex;gap:10px;margin-top:12px">
             <input type="text" id="wall-input" maxlength="200" placeholder="输入观点（200 字内）" />
@@ -337,30 +318,61 @@
         </div>
       </div>`;
 
+    // 观点墙分页（每页 6 条）
+    let wallPage = 1;
+    const renderWall = () => {
+      const pg = paginate(wall, wallPage, 6);
+      document.getElementById("wall-list").innerHTML = wall.length
+        ? pg.slice.map((o) => wallItemHtml(o)).join("")
+        : '<div class="empty"><div class="glyph">🪶</div>暂无观点。</div>';
+      document.getElementById("wall-pager").innerHTML = pagerHtml(pg, "wall");
+      bindPager($app(), "wall", (n) => { wallPage = n; renderWall(); });
+    };
+    renderWall();
+
+    // 分节切换：一次只显示一节
+    const showSec = (key) => {
+      document.querySelectorAll("#sec-tabs .sec-tab").forEach((b) => b.classList.toggle("active", b.dataset.sec === key));
+      document.querySelectorAll(".read-wrap .layer").forEach((l) => l.classList.toggle("active", l.dataset.sec === key));
+      window.scrollTo(0, 0);
+    };
+    document.querySelectorAll("#sec-tabs .sec-tab").forEach((b) => { b.onclick = () => showSec(b.dataset.sec); });
+    showSec(openSec === "wall" ? "wall" : "context");
+
     // 立场选择
-    let picked = "";
+    // 议题判断：点选立场即记录，不弹任何内容；辩论只从辩论广场进入
     const stage = document.getElementById("stance-stage");
+    if (S.user) {
+      API.myStats().then((m) => {
+        const last = (m.sessions || []).find((x) => x.topic_id === t.id);
+        if (last && last.initial_stance) {
+          const c = stage.querySelector(`[data-key="${last.initial_stance}"]`);
+          if (c) c.classList.add(last.initial_stance === "support" ? "selected-support" : "selected-oppose");
+          stage.classList.add("locked");
+          hint.textContent = `你已选择「${stanceLabel(t, last.initial_stance)}」，选择不可更改`;
+          hint.classList.add("locked");
+          stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
+        }
+      }).catch(() => {});
+    }
+    const hint = document.getElementById("judge-hint");
     stage.querySelectorAll(".stance-card").forEach((card) => {
-      card.onclick = () => {
+      card.onclick = async () => {
+        if (!requireAuth("记录判断前请先登录")) return;
+        const key = card.dataset.key;
         stage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
-        picked = card.dataset.key;
-        card.classList.add(picked === "support" ? "selected-support" : "selected-oppose");
-        document.getElementById("reason-box").style.display = "block";
-        document.getElementById("reason-input").focus();
+        try {
+          const s = await API.createSession(t.id, { intensity: "balanced" });
+          await API.judgment(s.id, key, "");
+          stage.querySelectorAll(".stance-card").forEach((c) => {
+            c.classList.remove("selected-support", "selected-oppose");
+            if (c.dataset.key === key) c.classList.add(key === "support" ? "selected-support" : "selected-oppose");
+          });
+          if (hint) { hint.textContent = "已记录你的判断"; setTimeout(() => { hint.textContent = ""; }, 2000); }
+          toast("已记录你的判断", "ok");
+        } catch (e) { handleErr(e); }
       };
     });
-    document.getElementById("btn-start").onclick = async () => {
-      if (!requireAuth("开始判断前请先登录")) return;
-      if (!picked) { toast("请先选择立场", "err"); return; }
-      const reason = document.getElementById("reason-input").value.trim();
-      try {
-        const intensity = document.getElementById("intensity-sel").value;
-        const s = await API.createSession(t.id, { intensity, max_rounds: 3 });
-        await API.judgment(s.id, picked, reason);
-        toast("初始判断已提交", "ok");
-        location.hash = `#/session/${s.id}`;
-      } catch (e) { handleErr(e); }
-    };
 
     // 观点墙
     document.querySelectorAll("[data-like]").forEach((btn) => {
@@ -379,9 +391,9 @@
         if (!content) { toast("先写点什么吧", "err"); return; }
         try {
           const o = await API.shareOpinion(t.id, content);
-          const list = document.getElementById("wall-list");
-          if (list.querySelector(".empty")) list.innerHTML = "";
-          list.insertAdjacentHTML("afterbegin", wallItemHtml(o));
+          wall.unshift(o);
+          wallPage = 1;
+          renderWall();
           input.value = "";
           toast("已分享到观点墙", "ok");
         } catch (e) { handleErr(e); }
@@ -806,13 +818,13 @@
         <h2 class="page-title display">空谷传响</h2>
       </div>
       <div class="card">
-        <h3 class="card-title">选择议题与你的立场</h3>
+        <h3 class="card-title">选择议题</h3>
         <label class="field"><span>议题</span>
           <select id="deb-topic">
             ${topics.map((t) => `<option value="${esc(t.id)}" ${cur && t.id === cur.id ? "selected" : ""}>${esc(t.title)}</option>`).join("")}
           </select>
         </label>
-        <div class="stance-stage compact" id="deb-stance">${cur ? stanceStageHtml(cur, S.debatesStance) : ""}</div>
+        <div id="deb-stance-info" class="faint" style="margin-top:12px"></div>
       </div>
       <div class="grid grid-2" style="margin-top:18px">
         <div class="card mode-card">
@@ -826,11 +838,6 @@
                   <button data-v="${k}" class="${k === "balanced" ? "on" : ""}">${INTENSITY_NAMES[k]}</button>`).join("")}
               </span>
             </span>
-            <span class="intensity-pick">每人轮数：
-              <select id="agent-rounds" style="width:80px">
-                ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === 3 ? "selected" : ""}>${n}</option>`).join("")}
-              </select>
-            </span>
             </div>
           </div>
           <button class="btn btn-primary btn-lg" id="btn-agent">开始人机辩论</button>
@@ -842,23 +849,63 @@
         </div>
       </div>`;
 
-    let stance = S.debatesStance;
+    let stance = "";
     let agentIntensity = "balanced";
     const topicSel = document.getElementById("deb-topic");
-    topicSel.onchange = () => { S.debatesTopic = topicSel.value; S.debatesStance = ""; pageDebates().catch(handleErr); };
+    topicSel.onchange = () => { S.debatesTopic = topicSel.value; pageDebates().catch(handleErr); };
     const agentCtl = document.getElementById("agent-controls");
     document.getElementById("agent-settings-toggle").onclick = () => {
       const open = agentCtl.style.display === "none";
       agentCtl.style.display = open ? "flex" : "none";
     };
-    const stageEl = document.getElementById("deb-stance");
-    stageEl.querySelectorAll(".stance-card").forEach((card) => {
-      card.onclick = () => {
-        stageEl.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
-        card.classList.add(card.dataset.key === "support" ? "selected-support" : "selected-oppose");
-        stance = card.dataset.key;
-        S.debatesStance = stance;
-      };
+    // 辩论立场 = 该议题判断时的立场；若辩论后立场改变过，点击辩论时弹窗让用户选
+    const stanceInfo = document.getElementById("deb-stance-info");
+    let myJudgedStance = "";
+    let myStanceOptions = [];
+    const loadStance = async () => {
+      stanceInfo.innerHTML = '<span class="faint">正在读取你的判断记录…</span>';
+      try {
+        const mine = await API.myStats();
+        const sessions = (mine.sessions || []).filter((x) => x.topic_id === cur.id);
+        if (!sessions.length) {
+          myJudgedStance = "";
+          myStanceOptions = [];
+          stanceInfo.innerHTML = '<span class="faint">你还没有对这道议题做过判断。请先完成一次判断，再来辩论。</span>';
+          return;
+        }
+        const last = sessions[0]; // 按 created_at 倒序，取最近一次
+        myJudgedStance = last.initial_stance || "";
+        const afters = sessions.map((x) => x.final_stance).filter(Boolean);
+        myStanceOptions = [...new Set([myJudgedStance, ...afters])];
+        if (myStanceOptions.length <= 1) {
+          stance = myJudgedStance;
+          stanceInfo.innerHTML = `你的立场：<b>${esc(last.initial_stance_label)}</b>（来自你对本题的判断）`;
+        } else {
+          stance = "";
+          stanceInfo.innerHTML = `你对本题的立场在辩论后改变过。<br>请点击「开始人机辩论」或「进入匹配队列」后选择本次要用的立场。`;
+        }
+      } catch (e) {
+        stanceInfo.innerHTML = '<span class="faint">读取判断记录失败。</span>';
+      }
+    };
+    await loadStance();
+    const pickStanceIfNeeded = () => new Promise((resolve) => {
+      if (stance) { resolve(stance); return; }
+      const mask = modal(`
+        <h3 style="margin:0 0 10px">选择本次辩论的立场</h3>
+        <p class="muted" style="margin:0 0 14px">你在辩论后曾改变过对这道议题的立场，请选择本次要用的立场。</p>
+        <div class="stance-stage compact" id="pick-stage">${myStanceOptions.map((k) => `<div class="stance-card ${k}" data-key="${esc(k)}"><div class="name">${esc(stanceLabel(cur, k))}</div></div>`).join("")}</div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+          <button class="btn btn-ghost" data-x="cancel">取消</button>
+        </div>`);
+      mask.querySelectorAll("#pick-stage .stance-card").forEach((card) => {
+        card.onclick = () => {
+          mask.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
+          card.classList.add(card.dataset.key === "support" ? "selected-support" : "selected-oppose");
+          setTimeout(() => { mask.remove(); resolve(card.dataset.key); }, 140);
+        };
+      });
+      mask.querySelector('[data-x="cancel"]').onclick = () => { mask.remove(); resolve(""); };
     });
     document.querySelectorAll("#agent-intensity button").forEach((b) => {
       b.onclick = () => {
@@ -868,28 +915,31 @@
       };
     });
 
-    const needStance = () => {
-      if (!requireAuth()) return false;
-      if (!stance) { toast("请先选择你的立场", "err"); return false; }
-      return true;
+    const needStance = async () => {
+      if (!requireAuth()) return "";
+      if (!myJudgedStance) { toast("请先完成这道议题的判断，再来辩论", "err"); return ""; }
+      const useStance = stance || (await pickStanceIfNeeded());
+      if (!useStance) return "";
+      return useStance;
     };
 
     document.getElementById("btn-agent").onclick = async () => {
-      if (!needStance()) return;
+      const useStance = await needStance();
+      if (!useStance) return;
       try {
-        const rounds = Number(document.getElementById("agent-rounds").value);
         const d = await API.createDebate({
-          topic_id: S.debatesTopic, mode: "agent", stance,
-          intensity: agentIntensity, max_rounds: rounds,
+          topic_id: S.debatesTopic, mode: "agent", stance: useStance,
+          intensity: agentIntensity,
         });
         location.hash = `#/debate/${d.debate.id}`;
       } catch (e) { handleErr(e); }
     };
 
     document.getElementById("btn-human").onclick = async () => {
-      if (!needStance()) return;
+      const useStance = await needStance();
+      if (!useStance) return;
       try {
-        const r = await API.createDebate({ topic_id: S.debatesTopic, mode: "human", stance });
+        const r = await API.createDebate({ topic_id: S.debatesTopic, mode: "human", stance: useStance });
         if (r.status === "matched") {
           toast("匹配成功！", "ok");
           location.hash = `#/debate/${r.debate.id}`;
@@ -925,7 +975,7 @@
           toAgent.onclick = async () => {
             stopTimers();
             try {
-              const d = await API.lobbyToAgent(lb.id, { intensity: agentIntensity, max_rounds: 3 });
+              const d = await API.lobbyToAgent(lb.id, { intensity: agentIntensity });
               location.hash = `#/debate/${d.debate.id}`;
             } catch (e) { handleErr(e); }
           };
@@ -974,77 +1024,92 @@
         </div>`;
     }).join("");
 
-    const endReasonText = { agreed: "一方认同对方", withdraw: "一方收回观点", rounds: "轮次用尽" }[d.end_reason] || d.end_reason;
+    const endReasonText = { user: "由你结束", agreed: "一方认同对方", withdraw: "一方收回观点", rounds: "轮次用尽", timeout: "时间已到" }[d.end_reason || ""] || d.end_reason;
+    // 时限：用服务器时间校准，避免客户端时钟偏差
+    const clockSkew = Date.parse(d.server_now) - Date.now();
+    const deadlineMs = d.deadline ? Date.parse(d.deadline) : null;
+    const remainMs = () => (deadlineMs ? deadlineMs - (Date.now() + clockSkew) : Infinity);
+    const fmtClock = (ms) => {
+      const sec = Math.max(0, Math.floor(ms / 1000));
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s_ = sec % 60;
+      return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s_).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(s_).padStart(2, "0")}`;
+    };
 
     let actionArea = "";
     if (d.status === "active") {
       actionArea = myTurn
         ? `
-        <label class="field"><span>你的回合（第 ${myMsgs + 1} / ${d.max_rounds} 轮）</span>
-          <textarea id="deb-input" placeholder="输入你的发言"></textarea></label>
-        <div class="session-controls">
-          <button class="btn btn-primary" id="deb-send">发言</button>
-          <span class="faint">可随时结束辩论</span>
-        </div>`
+        <label class="field"><span>${d.max_rounds > 0 ? `你的回合（第 ${myMsgs + 1} / ${d.max_rounds} 轮）` : "你的发言"}</span>
+          <div class="share-input-wrap">
+            <textarea id="deb-input" placeholder="输入你的发言"></textarea>
+            <button class="btn btn-primary" id="deb-send">发言</button>
+          </div></label>`
         : `<div class="empty"><div class="glyph">⏳</div>等待对方发言……</div>`;
+      const extReq = d.extension_request || {};
+      const canExtend = d.mode === "human" && remainMs() <= 2 * 60 * 1000;
+      const extArea = d.mode === "human"
+        ? (extReq.side && extReq.side !== d.viewer_side
+            ? `<div class="notice blue" id="ext-ask">对方申请将本场辩论延长 <b>${Number(extReq.minutes)} 分钟</b>。
+                 <div class="session-controls" style="margin-top:8px">
+                   <button class="btn btn-sm btn-primary" data-ext="accept">同意延长</button>
+                   <button class="btn btn-sm" data-ext="reject">拒绝</button>
+                 </div></div>`
+            : (extReq.side === d.viewer_side
+                ? `<div class="faint" id="ext-ask">已向对方申请延长 ${Number(extReq.minutes)} 分钟，等待答复</div>`
+                : `<div class="session-controls"><button class="btn" id="btn-extend" ${canExtend ? "" : "disabled"} title="${canExtend ? "" : "剩余 2 分钟内可申请延长"}">申请延长辩论</button></div>`))
+        : "";
       actionArea += `
+        ${extArea}
         <div class="session-controls" style="margin-top:18px;border-top:1px dashed var(--line);padding-top:14px">
-          <span class="faint">结束辩论：</span>
-          <button class="btn btn-sm" data-fin="agreed">以「认同对方」结束</button>
-          <button class="btn btn-sm" data-fin="withdraw">以「收回观点」结束</button>
-          <button class="btn btn-sm" data-fin="rounds">以「轮次用尽」结束</button>
+          <button class="btn" data-fin="user">结束辩论</button>
         </div>`;
     } else {
-      const needStanceAfter = !me.stance_after;
+      const endLine = d.retention_note ? esc(d.retention_note) : "";
       actionArea = `
-        <div class="notice blue">辩论结束：${esc(endReasonText)}${d.retention_note ? `。${esc(d.retention_note)}` : ""}</div>
-        ${needStanceAfter ? `
-        <h3 class="card-title" style="margin-top:18px">记录辩论后立场</h3>
-        <div class="stance-stage" id="after-stage">${stanceStageHtml(t, me.stance)}</div>
-        <div id="after-certainty" style="display:none">
-          <p class="muted" style="margin:0 0 6px">请选择本场辩论对你支持程度的影响：</p>
-          <div class="certainty-row" id="after-certainty-row">
-            ${Object.entries(CERTAINTY_NAMES).map(([k, v]) => `<button class="certainty-chip" data-v="${k}">${v}</button>`).join("")}
+        ${endLine ? `<div class="notice blue">${endLine}</div>` : ""}
+        <div class="share-row">
+          <span class="share-label">分享你的感受到观点墙</span>
+          <div class="share-input-wrap">
+            <input type="text" id="share-input" maxlength="200" placeholder="输入要分享的内容（200 字内）" />
+            <button class="btn btn-sm" id="share-btn" type="button">分享</button>
           </div>
         </div>
-        <button class="btn btn-primary" id="after-submit" disabled style="margin-top:14px">提交辩论后立场</button>` : `
-        <div class="notice">你辩论后的立场：${stanceChip(t, me.stance_after)}${me.certainty_after ? ` · ${esc(CERTAINTY_NAMES[me.certainty_after] || "")}` : ""}</div>`}
-        <label class="field" style="margin-top:16px"><span>分享一条观点到观点墙（可选）</span>
-          <input type="text" id="share-input" maxlength="200" placeholder="输入要分享的观点（200 字内）" />
-        </label>
-        <div style="display:flex;gap:10px">
-          <button class="btn" id="share-btn">分享到观点墙</button>
-          <a class="btn btn-primary" href="#/stats">查看数据统计</a>
-          <a class="btn btn-ghost" href="#/debates">返回辩论擂台</a>
+        <div class="end-actions">
+          <a class="btn btn-blue" href="#/topic/${esc(d.topic_id)}/wall">前往观点墙</a>
+          <a class="btn btn-blue" href="#/stats">查看数据统计</a>
+          <a class="btn btn-blue" href="#/debates">返回辩论擂台</a>
         </div>`;
     }
 
     $app().innerHTML = `
-      <div class="session-shell">
+      <div class="session-shell debate-page ${d.status === "finished" ? "is-finished" : ""}">
         <div class="page-head">
           <h2 class="page-title">${esc(t.title)}</h2>
         </div>
         <div class="debate-duel">
           <div class="duel-side">
-            <div class="s-name">${esc(me.nickname || "我")}</div>
-            <div class="s-stance">${stanceChip(t, me.stance)}</div>
-            ${d.status === "active" && myTurn ? '<div class="turn-flag">▸ 轮到你发言</div>' : ""}
+            <div class="s-row"><span class="s-name">${esc(me.nickname || "我")}</span>${stanceChip(t, me.stance)}</div>
           </div>
-          <div class="duel-vs">对</div>
+          <div class="duel-mid">
+            <div class="duel-vs">vs</div>
+            ${d.status === "active" && deadlineMs ? `<div class="duel-clock" id="deb-clock">${fmtClock(remainMs())}</div>` : ""}
+          </div>
           <div class="duel-side">
-            <div class="s-name">${esc(opp.nickname || "对方")}</div>
-            <div class="s-stance">${stanceChip(t, opp.stance)}</div>
-            ${d.status === "active" && !myTurn ? '<div class="turn-flag">▸ 对方思考中</div>' : ""}
+            <div class="s-row"><span class="s-name">${esc(opp.nickname || "对方")}</span>${stanceChip(t, opp.stance)}</div>
           </div>
         </div>
         <div class="card">
-          <div class="chat">${msgs || '<div class="empty"><div class="glyph">🕊</div>暂无发言，请输入第一条发言。</div>'}</div>
+          <div class="chat-scroll" id="chat-scroll"><div class="chat" id="chat">${msgs || '<div class="empty"><div class="glyph">🕊</div>暂无发言，请输入第一条发言。</div>'}</div></div>
           <div id="deb-notes"></div>
           ${actionArea}
         </div>
       </div>`;
 
     // 发言
+    // 聊天框固定高度，内容滚动；每次刷新后滚到最新
+    const sc = document.getElementById("chat-scroll");
+    if (sc) sc.scrollTop = sc.scrollHeight;
+
     const sendBtn = document.getElementById("deb-send");
     if (sendBtn) {
       sendBtn.onclick = async () => {
@@ -1073,41 +1138,107 @@
       }, 4000);
     }
 
+    // 申请延长辩论（人人辩论，剩余 ≤2 分钟）
+    const extBtn = document.getElementById("btn-extend");
+    if (extBtn) {
+      extBtn.onclick = () => {
+        const mask = modal(`
+          <h3 style="margin:0 0 10px">申请延长辩论</h3>
+          <p class="muted" style="margin:0 0 12px">向对方申请延长本场辩论，对方同意后生效。</p>
+          <label class="field"><span>延长分钟数（1–30 的整数）</span>
+            <input type="number" id="ext-minutes" min="1" max="30" step="1" value="5" style="width:120px" /></label>
+          <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+            <button class="btn btn-ghost" data-x="cancel">取消</button>
+            <button class="btn btn-primary" id="ext-ok">发送申请</button>
+          </div>`);
+        mask.querySelector('[data-x="cancel"]').onclick = () => mask.remove();
+        mask.querySelector("#ext-ok").onclick = async () => {
+          const v = Number(mask.querySelector("#ext-minutes").value);
+          if (!Number.isInteger(v) || v < 1 || v > 30) { toast("请输入 1–30 的整数分钟", "err"); return; }
+          try {
+            await API.requestExtension(id, v);
+            mask.remove();
+            toast("已发送延长申请", "ok");
+            pageDebate(id).catch(handleErr);
+          } catch (e) { handleErr(e); }
+        };
+      };
+    }
+    document.querySelectorAll("[data-ext]").forEach((btn) => {
+      btn.onclick = async () => {
+        try {
+          const r = await API.answerExtension(id, btn.dataset.ext === "accept");
+          toast(r.status === "accepted" ? "已同意延长" : "已拒绝延长", "ok");
+          pageDebate(id).catch(handleErr);
+        } catch (e) { handleErr(e); }
+      };
+    });
+
+    // 倒计时：每秒刷新；人人辩论剩余 ≤2 分钟弹一次提醒；到期自动刷新为结束态
+    const clockEl = document.getElementById("deb-clock");
+    if (d.status === "active" && clockEl) {
+      let reminded = false;
+      const remind = () => {
+        if (reminded || d.mode !== "human") return;
+        reminded = true;
+        const eb = document.getElementById("btn-extend");
+        if (eb) { eb.disabled = false; eb.title = ""; }
+        toast("本场辩论即将结束。如需继续，可点击「申请延长辩论」向对方申请更多时间", "warn", 8000);
+      };
+      S.debateClock = setInterval(() => {
+        const left = remainMs();
+        clockEl.textContent = fmtClock(left);
+        clockEl.classList.toggle("urgent", left <= 2 * 60 * 1000);
+        if (left <= 2 * 60 * 1000 && left > 0) remind();
+        if (left <= 0) { stopTimers(); pageDebate(id).catch(handleErr); }
+      }, 1000);
+      // 用户后进房间、打开时已在最后 2 分钟：同样提醒一次
+      if (remainMs() <= 2 * 60 * 1000 && remainMs() > 0) remind();
+    }
+
     // 结束按钮
     document.querySelectorAll("[data-fin]").forEach((btn) => {
-      btn.onclick = () => {
-        const labels = {
-          agreed: ["确认结束？", "将以「认同对方」结束这场辩论。"],
-          withdraw: ["确认结束？", "将以「收回观点」结束这场辩论。"],
-          rounds: ["确认结束？", "将以「轮次用尽」结束这场辩论。"],
-        };
-        const reason = btn.dataset.fin;
-        confirmModal(labels[reason][0], labels[reason][1], "结束", async () => {
-          await API.finishDebate(id, reason);
+      btn.onclick = async () => {
+        try {
+          await API.finishDebate(id, btn.dataset.fin);
           pageDebate(id).catch(handleErr);
-        });
+        } catch (e) { handleErr(e); }
       };
     });
 
     // 辩论后立场
-    const afterStage = document.getElementById("after-stage");
-    if (afterStage) {
+    // 辩论后立场：以弹窗形式记录
+    const openStanceAfterModal = () => {
+      const mask = modal(`
+        <h3 style="margin:0 0 10px">记录辩论后立场</h3>
+        <p class="muted" style="margin:0 0 14px">这场辩论之后，你现在站在哪一边？</p>
+        <div class="stance-stage compact" id="after-stage">${stanceStageHtml(t, me.stance)}</div>
+        <div id="after-certainty" style="display:none">
+          <p class="muted" style="margin:12px 0 6px">请选择本场辩论对你支持程度的影响：</p>
+          <div class="certainty-row" id="after-certainty-row">
+            ${Object.entries(CERTAINTY_NAMES).map(([k, v]) => `<button class="certainty-chip" data-v="${k}">${v}</button>`).join("")}
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
+          <button class="btn btn-primary btn-sm" id="after-submit" disabled>提交</button>
+        </div>`, true);
+      const stage = mask.querySelector("#after-stage");
+      const submitBtn = mask.querySelector("#after-submit");
       let picked = "";
       let certainty = "";
-      const submitBtn = document.getElementById("after-submit");
       const update = () => { submitBtn.disabled = !picked || (picked === me.stance && !certainty); };
-      afterStage.querySelectorAll(".stance-card").forEach((card) => {
+      stage.querySelectorAll(".stance-card").forEach((card) => {
         card.onclick = () => {
-          afterStage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
+          stage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
           card.classList.add(card.dataset.key === "support" ? "selected-support" : "selected-oppose");
           picked = card.dataset.key;
-          document.getElementById("after-certainty").style.display = picked === me.stance ? "block" : "none";
+          mask.querySelector("#after-certainty").style.display = picked === me.stance ? "block" : "none";
           update();
         };
       });
-      document.querySelectorAll("#after-certainty-row .certainty-chip").forEach((chip) => {
+      mask.querySelectorAll("#after-certainty-row .certainty-chip").forEach((chip) => {
         chip.onclick = () => {
-          document.querySelectorAll("#after-certainty-row .certainty-chip").forEach((c) => c.classList.remove("on"));
+          mask.querySelectorAll("#after-certainty-row .certainty-chip").forEach((c) => c.classList.remove("on"));
           chip.classList.add("on");
           certainty = chip.dataset.v;
           update();
@@ -1116,10 +1247,14 @@
       submitBtn.onclick = async () => {
         try {
           await API.stanceAfter(id, picked, picked === me.stance ? certainty : "");
+          mask.remove();
           toast("已记录你辩论后的立场", "ok");
           pageDebate(id).catch(handleErr);
         } catch (e) { handleErr(e); }
       };
+    };
+    if (d.status !== "active" && !me.stance_after) {
+      setTimeout(openStanceAfterModal, 300);
     }
 
     // 分享
@@ -1165,8 +1300,13 @@
   }
 
   async function pageStats() { return renderStats(""); }
-  async function pageStatsSub(sub) { return renderStats(sub); }
-  async function renderStats(sub) {
+  async function pageStatsSub(sub, query) { return renderStats(sub.split("?")[0], query); }
+  function hashQuery() {
+    const i = location.hash.indexOf("?");
+    if (i < 0) return {};
+    return Object.fromEntries(new URLSearchParams(location.hash.slice(i + 1)).entries());
+  }
+  async function renderStats(sub, query) {
     if (!S.user) {
       $app().innerHTML = `
         <div class="empty" style="padding:90px 20px">
@@ -1177,83 +1317,77 @@
         </div>`;
       return;
     }
-    const [mine, topics] = await Promise.all([API.myStats(), API.topics()]);
-    const p = mine.profile;
-    const pctText = (v) => v == null ? "—" : `${Math.round(v * 100)}%`;
+    const mine = await API.myStats();
+    const topics = await API.topics();
+    const topicOf = (id) => topics.find((t) => t.id === id) || null;
+    const PER_PAGE = 8;
+    const q = query || {};
+    const pageNum = () => Math.max(1, Number(q.page) || 1);
 
-    const distCards = await Promise.all(
-      topics.map(async (t) => {
-        try { return { t, d: await API.topicStats(t.id) }; }
-        catch { return null; }
-      })
-    );
+    // ---------- 通用：比例文字 x/y ----------
+    const frac = (a, b) => (b ? `${a} / ${b}` : "—");
 
-    const distCardHtml = ({ t, d }) => {
+    // ---------- 群体分布：初始 / 辩论后 两张 2x2 + 人口统计学分组 ----------
+    const distCardHtml = async ({ t, d }) => {
       const ov = d.overall;
       const total = Math.max(ov.n, 1);
+      const opts = t.options || [];
       const bar = (label, count, color) => `
         <div class="bar-row">
-          <div class="bar-meta"><b>${esc(label)}</b><span class="muted">${ov.threshold_met ? Math.round((count / total) * 100) + "%" : count + " 人"}</span></div>
+          <div class="bar-meta"><b>${esc(label)}</b><span class="muted">${count} 人 · ${Math.round((count / total) * 100)}%</span></div>
           <div class="bar"><i class="${color}" style="width:${Math.round((count / total) * 100)}%"></i></div>
         </div>`;
       return `
         <div class="card">
           <h3 class="card-title">${esc(t.title)}</h3>
-          ${ov.hint ? `<div class="notice">※ ${esc(ov.hint)}</div>` : ""}
           <div class="dist-grid">
             <div>
               <p class="faint" style="margin:0 0 8px">初始立场分布</p>
-              ${(t.options || []).map((o) => bar(o.label, (ov.initial || {})[o.key] || 0, o.key === "support" ? "teal" : "rose")).join("")}
+              ${opts.map((o) => bar(o.label, (ov.initial || {})[o.key] || 0, o.key === "support" ? "teal" : "rose")).join("")}
             </div>
             <div>
-              <p class="faint" style="margin:0 0 8px">重新判断后分布</p>
-              ${(t.options || []).map((o) => bar(o.label, (ov.final || {})[o.key] || 0, o.key === "support" ? "teal" : "rose")).join("")}
+              <p class="faint" style="margin:0 0 8px">辩论后立场分布</p>
+              ${opts.map((o) => bar(o.label, (ov.final || {})[o.key] || 0, o.key === "support" ? "teal" : "rose")).join("")}
             </div>
           </div>
-          <p class="muted" style="margin:12px 0 0">改变立场 ${ov.switched} / ${ov.n} 人 · 暂不判断 ${ov.no_judgment} 人
-            <button class="btn btn-sm btn-ghost" data-group="${esc(t.id)}" style="margin-left:10px">按年龄段分组</button>
-          </p>
-          <div id="group-area-${esc(t.id)}"></div>
+          <div class="dist-foot"><a class="btn btn-sm btn-detail" href="#/stats/groups/${esc(t.id)}">详情</a></div>
         </div>`;
     };
 
+    // ---------- 判断历史 ----------
     const sessionItem = (s) => {
-      const topic = topics.find((t) => t.id === s.topic_id);
+      const topic = topicOf(s.topic_id);
+      const uniq = s.trail && s.trail.length ? s.trail : [s.initial_stance, s.final_stance].filter(Boolean);
+      const full = !uniq.length ? "" : uniq.map((k, i) => `${i ? '<span class="faint">→</span>' : ""}${stanceChip(topic, k)}`).join("");
+      const collapsed = uniq.length <= 3 ? full
+        : `${stanceChip(topic, uniq[0])}<span class="faint">→</span>${stanceChip(topic, uniq[1])}<span class="faint">…</span><span class="faint">→</span>${stanceChip(topic, uniq[uniq.length - 1])}`;
       return `
-      <div class="history-item">
+      <div class="history-item" data-goto="#/topic/${esc(s.topic_id)}" style="cursor:pointer">
         <div class="h-row">
           <span class="h-title">${esc(s.topic_title)}</span>
-          ${stanceChip(topic, s.initial_stance, s.initial_stance_label)}
-          <span class="faint">→</span>
-          ${s.finished ? stanceChip(topic, s.final_stance, s.final_stance_label) : '<span class="chip">进行中</span>'}
-          ${s.changed ? '<span class="chip chip-gold">改变了立场</span>' : ""}
-          ${s.certainty_label ? `<span class="chip chip-violet">${esc(s.certainty_label)}</span>` : ""}
+          <span class="trail" data-trail="${esc(JSON.stringify(uniq))}">${collapsed}</span>
+          ${uniq.length > 3 ? '<button class="btn btn-sm btn-ghost" data-trail-open>查看详情</button>' : ""}
           <span class="faint">${fmtTime(s.created_at)}</span>
-          ${!s.finished ? `<button class="btn btn-sm btn-danger" data-del-session="${esc(s.id)}">删除</button>` : ""}
         </div>
-        <div class="h-detail">反方挑战 ${s.rounds_used}/${s.max_rounds} 轮${s.state_label ? ` · ${esc(s.state_label)}` : ""}</div>
-        ${s.finished ? `
-          <details class="session-review" data-session-review="${esc(s.id)}">
-            <summary><span class="review-open">展开回顾</span><span class="review-close">收起回顾</span></summary>
-            <div class="session-review-body"></div>
-          </details>` : ""}
+        ${uniq.length > 3 ? `<div class="trail-full" style="display:none">${full}</div>` : ""}
       </div>`;
     };
 
-    const debateItem = (dv) => `
-      <div class="history-item">
-        <div class="h-row">
+    // ---------- 辩论历史 ----------
+    const debateItem = (dv) => {
+      const topic = topicOf(dv.topic_id);
+      return `
+      <div class="history-item debate-item">
+        <div class="h-row h-tags">
           <span class="h-title">${esc(dv.topic_title)}</span>
-          <span class="chip chip-violet">${dv.mode === "agent" ? "人机" : "人人"}</span>
+          <span class="chip chip-violet">${dv.mode === "agent" ? "人机辩论" : "人人辩论"}</span>
           ${dv.status === "finished" ? '<span class="chip">已结束</span>' : '<span class="chip chip-gold">进行中</span>'}
-          ${stanceChip(null, dv.stance)}
-          ${dv.stance_after ? `<span class="faint">→</span>${stanceChip(null, dv.stance_after)}` : ""}
-          ${dv.certainty_label ? `<span class="chip chip-gold">${esc(dv.certainty_label)}</span>` : ""}
-          <span class="faint">${fmtTime(dv.created_at)}</span>
-          ${dv.status === "active" ? `<a class="btn btn-sm" href="#/debate/${esc(dv.id)}">回到房间</a>` : ""}
+          ${stanceChip(topic, dv.stance)}
+          ${dv.stance_after ? `<span class="faint">→</span>${stanceChip(topic, dv.stance_after)}` : ""}
+          <span class="h-time faint">${fmtTime(dv.created_at)}</span>
         </div>
-        <div class="h-detail">对手：${esc(dv.opponent_nickname || "—")}（${dv.opponent_kind === "agent" ? "Agent" : "真人"}，${dv.opponent_stance ? { support: "支持", oppose: "反对" }[dv.opponent_stance] || esc(dv.opponent_stance) : "—"}）
-          ${dv.end_reason ? ` · 结束方式：${{ agreed: "认同对方", withdraw: "收回观点", rounds: "轮次已尽" }[dv.end_reason] || esc(dv.end_reason)}` : ""}
+        <div class="h-detail h-foot-row"><span>对手：${esc(dv.opponent_nickname || "—")}</span>
+          ${dv.status === "active" ? `<a class="btn btn-sm" href="#/debate/${esc(dv.id)}">回到房间</a>` : ""}
         </div>
         ${(dv.messages || []).length ? `
         <details class="debate-msgs" style="margin-top:10px">
@@ -1265,145 +1399,144 @@
                 ${esc(m.content)}
               </div>`).join("")}
           </div>
-        </details>` : dv.status === "finished" ? '<div class="faint" style="margin-top:8px">（因双方数据权限设置，发言未保留）</div>' : ""}
+        </details>` : dv.status === "finished" && dv.messages_purged ? '<div class="faint" style="margin-top:8px">（因双方数据权限设置，发言未保留）</div>' : ""}
       </div>`;
-
-    const profileCard = `
-      <div class="tiles profile-tiles">
-        <div class="tile"><div class="num">${p.participated}</div><div class="lbl">完成的判断</div></div>
-        <div class="tile"><div class="num">${p.switched}${p.switch_rate != null ? `<span style="font-size:13px;color:var(--text-faint)"> · ${pctText(p.switch_rate)}</span>` : ""}</div><div class="lbl">改变立场的比例</div></div>
-        <div class="tile"><div class="num">${p.minority_times}</div><div class="lbl">身处少数派的次数</div></div>
-        <div class="tile"><div class="num">${p.certainty_rate != null ? pctText(p.certainty_rate) : "—"}</div><div class="lbl">立场未变时更笃定的比例</div></div>
-        <div class="tile"><div class="num">${p.debates_finished}</div><div class="lbl">完成的辩论</div></div>
-        <div class="tile"><div class="num">${p.days_active}</div><div class="lbl">活跃天数</div></div>
-      </div>`;
-
-    const weeklyBody = mine.weekly ? `
-      <div class="tiles">
-        <div class="tile"><div class="num">${mine.weekly.participated}</div><div class="lbl">本周完成的判断</div></div>
-        <div class="tile"><div class="num">${mine.weekly.switched}</div><div class="lbl">本周改变立场</div></div>
-        <div class="tile"><div class="num">${mine.weekly.debates_finished}</div><div class="lbl">本周完成的辩论</div></div>
-        <div class="tile"><div class="num">${mine.weekly.minority_times}</div><div class="lbl">本周身处少数派</div></div>
-        <div class="tile"><div class="num">${mine.weekly.certainty_more}</div><div class="lbl">更笃定了</div></div>
-        <div class="tile"><div class="num">${mine.weekly.certainty_understand}</div><div class="lbl">更能理解对方</div></div>
-      </div>
-      ${mine.weekly.topics_seen.length ? `<p class="muted" style="margin:14px 0 0">本周参与的议题：${mine.weekly.topics_seen.map((id) => esc((topics.find((t) => t.id === id) || {}).title || id)).join("、")}</p>` : ""}`
-    : `<p class="muted">${esc(mine.weekly_note || "")}</p>`;
-
-    const groupsBody = distCards.filter(Boolean).map(distCardHtml).join("") || '<p class="faint">还没有可展示的群体数据。</p>';
-    const sessionsBody = mine.sessions.length ? mine.sessions.map(sessionItem).join("") : '<div class="empty"><div class="glyph">🖋</div>暂无判断记录。</div>';
-    const debatesBody = mine.debates.length ? mine.debates.map(debateItem).join("") : '<div class="empty"><div class="glyph">⚔️</div>暂无辩论记录。</div>';
-
-    const SUBS = {
-      weekly: { title: "本周统计", body: `<div class="card">${weeklyBody}</div>` },
-      groups: { title: "群体分布", body: groupsBody },
-      sessions: { title: "我的判断历史", body: `<div class="card">${sessionsBody}</div>` },
-      debates: { title: "我的辩论历史", body: `<div class="card">${debatesBody}</div>` },
     };
 
-    if (sub && SUBS[sub]) {
-      const s = SUBS[sub];
+    const pagedHtml = (list, render, key, qd) => {
+      const pg = paginate(list, pageNum(key), PER_PAGE);
+      return { pg, html: pg.slice.map(render).join("") + pagerHtml(pg, key) };
+    };
+
+    if (sub === "detail") {
+      // ---------- 详细统计：周 / 月 / 全部 ----------
+      const period = ["week", "month", "all"].includes(q.period) ? q.period : "all";
+      const d = mine.detail ? mine.detail[period] : null;
+      const tile = (num, lbl) => `<div class="tile"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>`;
       $app().innerHTML = `
         <div class="subbar"><a class="back" href="#/stats">返回</a></div>
-        <div class="page-head"><h2 class="page-title">${s.title}</h2></div>
-        ${s.body}`;
-    } else {
-      $app().innerHTML = `
-        <div class="page-head display">
-          <h2 class="page-title display">坐观回澜</h2>
-          ${mine.note ? `<div class="notice">※ ${esc(mine.note)}</div>` : ""}
+        <div class="page-head"><h2 class="page-title">详细统计</h2></div>
+        <div class="seg period-seg" id="period-seg">
+          ${[["week", "本周"], ["month", "本月"], ["all", "全部"]].map(([k, l]) => `<a class="${k === period ? "on" : ""}" href="#/stats/detail?period=${k}">${l}</a>`).join("")}
         </div>
-        ${profileCard}
-        <div class="jump-list" style="margin-top:18px">
-          <a class="jump-item" href="#/stats/weekly"><span class="ji-main"><span class="ji-title">本周统计</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/stats/groups"><span class="ji-main"><span class="ji-title">群体分布</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/stats/sessions"><span class="ji-main"><span class="ji-title">我的判断历史</span><span class="ji-sub">${mine.sessions.length} 条</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/stats/debates"><span class="ji-main"><span class="ji-title">我的辩论历史</span><span class="ji-sub">${mine.debates.length} 条</span></span><span class="ji-go">›</span></a>
+        <div class="tiles" style="margin-top:14px">
+          ${d ? `
+          ${tile(d.topics_joined, "参与的议题数")}
+          ${tile(d.debates_finished, "完成的辩论数")}
+          ${tile(d.opinions_posted, "发表的评论数")}
+          ${tile(frac(d.minority, d.minority_denominator), "成为少数派的比例")}
+          ${tile(frac(d.switched, d.switched_denominator), "辩论后改变立场的比例")}
+          ${tile(frac(d.opponent_switched, d.opponent_switched_denominator), "辩友改变立场的比例")}
+          ` : '<div class="muted">暂无统计数据</div>'}
         </div>`;
+      return;
     }
 
-    // 分组统计
-    document.querySelectorAll("[data-group]").forEach((btn) => {
-      btn.onclick = async () => {
-        const tid = btn.dataset.group;
-        const area = document.getElementById(`group-area-${tid}`);
-        try {
-          const g = await API.topicStats(tid, "age_group");
-          const rows = (g.groups || []).map((grp) => {
-            const total = Math.max(grp.n, 1);
-            return `
-              <tr>
-                <td>${esc(grp.group)} 岁</td>
-                <td>${grp.n} 人</td>
-                ${(g.options || []).map((o) => `<td>${grp.threshold_met ? Math.round((((grp.final || {})[o.key]) || 0) / total * 100) + "%" : `${(grp.final || {})[o.key] || 0} 人`}</td>`).join("")}
-                <td>${grp.switched} 人改判</td>
-              </tr>`;
-          }).join("");
-          area.innerHTML = `
-            <table class="list" style="margin-top:12px">
-              <thead><tr><th>年龄段</th><th>样本</th>${(g.options || []).map((o) => `<th>${esc(o.label)}</th>`).join("")}<th>改判</th></tr></thead>
-              <tbody>${rows || '<tr><td colspan="5" class="faint">暂无填写了年龄段的样本</td></tr>'}</tbody>
-            </table>
-            ${(g.groups || []).some((x) => !x.threshold_met) ? '<p class="faint" style="margin-top:6px">样本不足 10 的分组仅显示计数，不展示百分比。</p>' : ""}`;
-          btn.textContent = "收起分组";
-          btn.onclick = async () => { area.innerHTML = ""; btn.textContent = "按年龄段分组"; rebind(); };
-        } catch (e) { handleErr(e); }
-      };
-    });
-    function rebind() {
-      document.querySelectorAll("[data-group]").forEach((b) => { b.textContent = "按年龄段分组"; });
-      // 重新绑定展开（简化：刷新整页）
+    if (sub === "groups") {
+      const cards = await Promise.all(topics.map(async (t) => {
+        try { return { t, d: await API.topicStats(t.id) }; } catch { return null; }
+      }));
+      const items = cards.filter(Boolean);
+      const pg = paginate(items, pageNum(), PER_PAGE);
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/stats">返回</a></div>
+        <div class="page-head"><h2 class="page-title">群体分布</h2></div>
+        ${pg.slice.length ? (await Promise.all(pg.slice.map(distCardHtml))).join("") : '<p class="faint">还没有可展示的群体数据。</p>'}
+        ${pagerHtml(pg, "groups")}`;
+      bindPager($app(), "groups", (n) => { location.hash = `#/stats/groups?page=${n}`; });
+      return;
     }
 
-    document.querySelectorAll("[data-session-review]").forEach((details) => {
-      const body = details.querySelector(".session-review-body");
-      let loading = false;
-      let loaded = false;
-
-      async function loadReview() {
-        if (loading || loaded) return;
-        loading = true;
-        body.innerHTML = '<p class="muted" role="status">正在加载对话…</p>';
-        try {
-          const session = await API.session(details.dataset.sessionReview);
-          const messages = session.messages || [];
-          const reason = session.final_stance && session.final_reason?.trim()
-            ? `<div class="session-review-reason"><strong>重新判断理由</strong><p>${esc(session.final_reason)}</p></div>` : "";
-          body.innerHTML = messages.length
-            ? `<div class="chat">${sessionMessagesHtml(messages)}</div>${reason}<div class="session-controls"><button type="button" class="btn btn-sm" data-export-review>导出 JSON</button></div>`
-            : '<p class="muted">没有保留对话。</p>';
-          const exportButton = body.querySelector("[data-export-review]");
-          if (exportButton) exportButton.onclick = () => downloadSessionReview(session);
-          loaded = true;
-        } catch {
-          body.innerHTML = '<p class="muted" role="status">加载对话失败。 <button type="button" class="btn btn-sm">重试</button></p>';
-          const retry = body.querySelector("button");
-          retry.onclick = loadReview;
-          if (details.open) retry.focus();
-        } finally {
-          loading = false;
-        }
+    if (sub && sub.startsWith("groups/")) {
+      const tid = sub.slice("groups/".length);
+      const t = topicOf(tid);
+      if (!t) { $app().innerHTML = '<div class="empty">议题不存在</div>'; return; }
+      const by = ["age_group", "gender"].includes(q.by) ? q.by : "age_group";
+      const g = await API.topicStats(tid, by).catch(() => null);
+      const opts = (t.options || []).slice(0, 2);
+      const colName = (key) => ({ support: "支持", oppose: "反对" }[key] || key);
+      const head = `<th>人数</th>${opts.map((o) => `<th>初始${colName(o.key)}</th>`).join("")}${opts.map((o) => `<th>辩论后${colName(o.key)}</th>`).join("")}`;
+      let rows = "";
+      if (g) {
+        rows = (g.groups || []).map((grp) => `
+          <tr><td>${esc(GROUP_NAMES[grp.group] || grp.group)}</td><td>${grp.n}</td>
+            ${opts.map((o) => `<td>${(grp.initial || {})[o.key] || 0}</td>`).join("")}
+            ${opts.map((o) => `<td>${(grp.final || {})[o.key] || 0}</td>`).join("")}
+          </tr>`).join("");
       }
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/stats/groups">返回</a></div>
+        <div class="page-head"><h2 class="page-title">${esc(t.title)}</h2></div>
+        <div class="seg period-seg" id="demo-seg">
+          <a class="${by === "age_group" ? "on" : ""}" href="#/stats/groups/${esc(tid)}?by=age_group">按年龄段分组</a>
+          <a class="${by === "gender" ? "on" : ""}" href="#/stats/groups/${esc(tid)}?by=gender">按性别分组</a>
+        </div>
+        <div class="card" style="margin-top:14px">
+          ${g ? `<div class="table-wrap"><table class="list demo-table">
+            <thead><tr><th>分组</th>${head}</tr></thead>
+            <tbody>${rows || '<tr><td colspan="6" class="faint">暂无已披露该信息的用户</td></tr>'}</tbody>
+          </table></div>` : '<p class="faint">加载失败</p>'}
+          <p class="faint" style="margin:10px 0 0">未披露年龄或性别的用户不参与对应分组统计。</p>
+        </div>`;
+      return;
+    }
 
-      details.addEventListener("toggle", () => {
-        if (details.open) loadReview();
+    if (sub === "sessions") {
+      const { pg, html } = pagedHtml(mine.sessions, sessionItem, "sessions");
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/stats">返回</a></div>
+        <div class="page-head"><h2 class="page-title">我的判断历史</h2></div>
+        <div class="card">${mine.sessions.length ? html : '<div class="empty"><div class="glyph">🖋</div>暂无判断记录。</div>'}</div>`;
+      bindPager($app(), "sessions", (n) => { location.hash = `#/stats/sessions?page=${n}`; });
+      $app().querySelectorAll("[data-trail-open]").forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation();
+          const full = b.closest(".history-item").querySelector(".trail-full");
+          const open = full.style.display !== "none";
+          const item = b.closest(".history-item");
+          item.querySelector("[data-trail]").style.display = open ? "" : "none";
+          full.style.display = open ? "none" : "block";
+          b.textContent = open ? "查看详情" : "收起";
+        };
       });
-    });
+      $app().querySelectorAll("[data-goto]").forEach((el) => { el.onclick = (e) => { if (e.target.closest("button")) return; location.hash = el.dataset.goto; }; });
+      return;
+    }
 
-    // 删除未完成会话
-    document.querySelectorAll("[data-del-session]").forEach((btn) => {
-      btn.onclick = () => confirmModal("删除这场会话？", "未完成的判断会话及其对话将被删除，不可恢复。", "删除", async () => {
-        await API.deleteSession(btn.dataset.delSession);
-        toast("已删除");
-        renderStats(sub).catch(handleErr);
-      }, true);
-    });
+    if (sub === "debates") {
+      const { pg, html } = pagedHtml(mine.debates, debateItem, "debates");
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/stats">返回</a></div>
+        <div class="page-head"><h2 class="page-title">我的辩论历史</h2></div>
+        <div class="card">${mine.debates.length ? html : '<div class="empty"><div class="glyph">⚔️</div>暂无辩论记录。</div>'}</div>`;
+      bindPager($app(), "debates", (n) => { location.hash = `#/stats/debates?page=${n}`; });
+      return;
+    }
+
+    // ---------- 首页：三卡一行 + 入口 ----------
+    const p = mine.profile;
+    $app().innerHTML = `
+      <div class="page-head display">
+        <h2 class="page-title display">坐观回澜</h2>
+        ${mine.note ? `<div class="notice">※ ${esc(mine.note)}</div>` : ""}
+      </div>
+      <div class="tiles profile-tiles three">
+        <div class="tile"><div class="num">${p.participated}</div><div class="lbl">参与的议题</div></div>
+        <div class="tile"><div class="num">${p.debates_finished}</div><div class="lbl">完成的辩论</div></div>
+        <div class="tile"><div class="num">${p.days_active}</div><div class="lbl">活跃天数</div></div>
+      </div>
+      <div class="jump-list" style="margin-top:18px">
+        <a class="jump-item" href="#/stats/detail"><span class="ji-main"><span class="ji-title">详细统计</span></span><span class="ji-go">›</span></a>
+        <a class="jump-item" href="#/stats/groups"><span class="ji-main"><span class="ji-title">群体分布</span></span><span class="ji-go">›</span></a>
+        <a class="jump-item" href="#/stats/sessions"><span class="ji-main"><span class="ji-title">我的判断历史</span></span><span class="ji-go">›</span></a>
+        <a class="jump-item" href="#/stats/debates"><span class="ji-main"><span class="ji-title">我的辩论历史</span></span><span class="ji-go">›</span></a>
+      </div>`;
   }
 
   /* ================= 我的 ================= */
   async function pageMe() { return renderMe(""); }
-  async function pageMeSub(sub) { return renderMe(sub); }
-  async function renderMe(sub) {
+  async function pageMeSub(sub, query) { return renderMe(sub, query); }
+  async function renderMe(sub, _query) {
     if (!S.user) {
       $app().innerHTML = `
         <div class="empty" style="padding:90px 20px">
@@ -1419,7 +1552,7 @@
     S.unread = notifs.unread;
     renderNav();
 
-    const AGE_GROUPS = ["", "18-22", "23-30", "31-45", "46+"];
+    const GENDERS = [["", "不填写"], ["male", "男"], ["female", "女"], ["other", "其他"]];
     const notifItem = (n) => `
       <div class="history-item" style="${n.read ? "opacity:.6" : ""}" ${n.ref_id ? `data-ref="${esc(n.ref_id)}" data-type="${esc(n.type)}"` : ""}>
         <div class="h-row">
@@ -1433,9 +1566,12 @@
       <div class="card">
         <h3 class="card-title">个人资料</h3>
         <label class="field"><span>昵称</span><input type="text" id="pf-nick" maxlength="20" value="${esc(profile.nickname)}" /></label>
-        <label class="field"><span>年龄段（选填，仅用于匿名分组统计）</span>
-          <select id="pf-age">
-            ${AGE_GROUPS.map((g) => `<option value="${g}" ${profile.age_group === g ? "selected" : ""}>${g || "不填写"}</option>`).join("")}
+        <label class="field"><span>年龄（选填，仅用于匿名分组统计）</span>
+          <input type="number" id="pf-age" min="1" max="120" placeholder="不填写" value="${profile.age ?? ""}" />
+        </label>
+        <label class="field"><span>性别（选填，仅用于匿名分组统计）</span>
+          <select id="pf-gender">
+            ${GENDERS.map(([v, l]) => `<option value="${v}" ${profile.gender === v ? "selected" : ""}>${l}</option>`).join("")}
           </select>
         </label>
         <label class="field"><span>一句话签名（展示在观点墙）</span><input type="text" id="pf-bio" maxlength="200" value="${esc(profile.bio || "")}" /></label>
@@ -1463,10 +1599,13 @@
         <p class="faint" style="margin-top:12px">「删除全部记录」无条件生效：会话、辩论、观点与通知将被立即清除，不受权限状态影响。</p>
       </div>`;
 
+    const notifPage = Math.max(1, Number(hashQuery().page) || 1);
+    const notifPg = paginate(notifs.items, notifPage, 10);
     const messagesBody = `
       <div class="card">
         ${notifs.items.length ? `
-          ${notifs.items.map(notifItem).join("")}
+          <div id="notif-list">${notifPg.slice.map(notifItem).join("")}</div>
+          ${notifPg.pages > 1 ? `<div id="notif-pager">${pagerHtml(notifPg, "notif")}</div>` : ""}
           ${notifs.unread ? '<button class="btn btn-sm btn-ghost" id="read-all" style="margin-top:10px">全部标为已读</button>' : ""}`
         : '<div class="empty"><div class="glyph">🕊</div>还没有消息。</div>'}
       </div>`;
@@ -1504,10 +1643,10 @@
           <span class="admin-entry-go">前往 ›</span>
         </a>` : ""}
         <div class="jump-list" style="margin-top:14px">
-          <a class="jump-item" href="#/me/profile"><span class="ji-main"><span class="ji-title">个人资料</span><span class="ji-sub">昵称 · 年龄段 · 签名</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/me/privacy"><span class="ji-main"><span class="ji-title">数据权限与消息提醒</span><span class="ji-sub">匿名统计与提醒开关</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/me/messages"><span class="ji-main"><span class="ji-title">消息提醒</span><span class="ji-sub">${notifs.unread ? `${notifs.unread} 条未读` : "全部已读"}</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/me/account"><span class="ji-main"><span class="ji-title">数据与账户</span><span class="ji-sub">删除记录 · 退出登录</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/profile"><span class="ji-main"><span class="ji-title">个人资料</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/privacy"><span class="ji-main"><span class="ji-title">数据权限与消息提醒</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/messages"><span class="ji-main"><span class="ji-title">消息提醒</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/me/account"><span class="ji-main"><span class="ji-title">数据与账户</span></span><span class="ji-go">›</span></a>
         </div>`;
     }
 
@@ -1516,7 +1655,8 @@
       try {
         const d = await API.patchProfile({
           nickname: document.getElementById("pf-nick").value.trim(),
-          age_group: document.getElementById("pf-age").value,
+          age: document.getElementById("pf-age").value ? Number(document.getElementById("pf-age").value) : null,
+          gender: document.getElementById("pf-gender").value,
           bio: document.getElementById("pf-bio").value.trim(),
         });
         S.user = d; API.store.user = d;
@@ -1566,6 +1706,9 @@
         true
       );
 
+    if (sub === "messages") {
+      bindPager($app(), "notif", (n) => { location.hash = `#/me/messages?page=${n}`; });
+    }
     const readAll = document.getElementById("read-all");
     if (readAll) {
       readAll.onclick = async () => {
@@ -1752,8 +1895,8 @@
         </div>
         ${topicsCard}
         <div class="jump-list" style="margin-top:18px">
-          <a class="jump-item" href="#/admin/moderation"><span class="ji-main"><span class="ji-title">观点墙治理</span><span class="ji-sub">查看并隐藏观点</span></span><span class="ji-go">›</span></a>
-          <a class="jump-item" href="#/admin/logs"><span class="ji-main"><span class="ji-title">审核日志与用户</span><span class="ji-sub">日志 ${logs.length} 条 · 用户 ${users.length}</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/admin/moderation"><span class="ji-main"><span class="ji-title">观点墙治理</span></span><span class="ji-go">›</span></a>
+          <a class="jump-item" href="#/admin/logs"><span class="ji-main"><span class="ji-title">审核日志与用户</span></span><span class="ji-go">›</span></a>
         </div>`;
     }
 

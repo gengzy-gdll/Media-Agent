@@ -85,14 +85,17 @@ class TestProfileAndSettings:
         u = register_user(client)
         r = client.patch(
             "/api/me/profile",
-            json={"nickname": "晨星", "age_group": "23-30", "bio": "喜欢追问边界的人"},
+            json={"nickname": "晨星", "age": 27, "bio": "喜欢追问边界的人"},
             headers=u["headers"],
         )
         assert r.status_code == 200
         assert r.json()["nickname"] == "晨星"
-        assert r.json()["age_group"] == "23-30"
-        bad = client.patch("/api/me/profile", json={"age_group": "99+"}, headers=u["headers"])
+        assert r.json()["age"] == 27
+        assert r.json()["age_group"] == "25-40"  # 由精确年龄推导
+        bad = client.patch("/api/me/profile", json={"age": 999}, headers=u["headers"])
         assert bad.status_code == 422
+        bad_group = client.patch("/api/me/profile", json={"age_group": "99+"}, headers=u["headers"])
+        assert bad_group.status_code == 422
 
     def test_settings_default_open(self, client):
         u = register_user(client)

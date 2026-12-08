@@ -167,7 +167,7 @@ def debate_prompt(topic, stance_label: str, intensity: str, round_no: int, max_r
     return (
         _base_rules()
         + _topic_material(topic)
-        + f"\n当前任务：小型观点辩论（第 {round_no}/{max_rounds} 轮）。你被指派的固定立场是"
+        + f"\n当前任务：小型观点辩论（{'第 %d 轮' % round_no if not max_rounds else '第 %d/%d 轮' % (round_no, max_rounds)}）。你被指派的固定立场是"
         f"“{stance_label}”，必须自始至终守住该立场，但目标不是“赢”，而是帮助对方检验自己的理由。\n"
         f"{INTENSITY_RULES.get(intensity, INTENSITY_RULES['balanced'])}\n"
         "要求：\n"

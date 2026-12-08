@@ -4,9 +4,18 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session as DBSession
 
-from .models import Debate, DebateMessage, DebateParticipant, Message, SessionRecord, Source, Topic
+from .models import Debate, DebateMessage, DebateParticipant, Message, SessionRecord, Source, Topic, utcnow
 from .debate.challenge_turn import turn_content
 from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, message_turn, stance_label
+
+
+def _iso_utc(dt) -> str:
+    """SQLite 读回的 naive datetime 一律按 UTC 解释，输出带 +00:00 的 ISO 串。"""
+    from datetime import UTC
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.isoformat()
 
 
 def source_payload(s: Source) -> dict:
@@ -48,6 +57,7 @@ def topic_payload(topic: Topic, sources: list[Source]) -> dict:
         "summary": topic.summary,
         "epigraph": topic.epigraph,
         "context": topic.context,
+        "question": topic.question,
         "facts": topic.facts,
         "opinions": topic.opinions,
         "hypotheses": topic.hypotheses,
@@ -173,6 +183,9 @@ def debate_payload(
         "intensity": debate.intensity,
         "max_rounds": debate.max_rounds,
         "end_reason": debate.end_reason,
+        "deadline": _iso_utc(debate.deadline) if debate.deadline else None,
+        "extension_request": dict(debate.extension_request or {}),
+        "server_now": utcnow().isoformat(),
         "viewer_side": viewer_side,
         "participants": parts,
         "rounds": {
