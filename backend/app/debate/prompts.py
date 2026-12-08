@@ -108,7 +108,8 @@ def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[Reas
                    '必须附带 "options":["选项1","选项2","选项3"]，给三个彼此不同、自然好选的第一人称快捷回答（每条不超过 60 字，不要写「其他」），让用户可以直接点击。',
         "challenge_reason": "针对对方的核心理由提一次有分量的反方追问：reply 点出对方思路里一个值得检验的缺口或隐含前提，"
                             "position 讲清反方看重的另一面及其道理，challenge 顺势抛出一句聚焦同一分歧的追问。",
-        "change_condition": '换一个具体条件来检验原判断是否依然成立：必填 "changed_condition":{"before":"原条件","after":"改动后的同一个条件"}，'
+        "change_condition": '只要你准备改掉当下讨论的某个前提、或引入一个与原设定不同的新情境/反例来检验判断边界，就必须选用本任务，不要藏在 challenge_reason 里。'
+                            '必填 "changed_condition":{"before":"原条件","after":"改动后的同一个条件"}，'
                             "其他已说好的前提保持不变。reply、position 和 challenge 都围绕改动后的新情况展开。",
         "seek_evidence": "当争议卡在缺少关键事实时选用：reply 说清现在缺哪一项具体信息、为什么它很关键，"
                          "position 留空，challenge 问如果拿到这项信息会怎样影响对方的判断。"
@@ -148,9 +149,11 @@ def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[Reas
         "【讨论边界与事实依据】\n"
         "- 先分清用户对原议题的立场、已经附加的保障条件，以及这一轮临时聊的假设。用户提出或沿用假设时，就在这个假设里讨论，"
         "不要绕回原来的旧方案，也不要把假设里的让步当成用户改了主意。\n"
-        "- 如果由你发起条件变化（change_condition），before 写当下正在讨论的条件，只改一个关键变量得到 after，追问紧扣 after。\n"
-        "- 忠实于材料：evidence_ids 填入正文实际用到的、来自「已核实事实」的编号（最多 2 个，没用到就填 []），"
-        "每个编号都要对应正文里一句能被该材料直接支撑的话，不要过度引申（例如规范要求人工监督，不等于它赞成用 AI）。\n"
+        "- 善用 change_condition：只要你想通过改动一个条件或引入新反例场景来检验判断边界（比如放宽或收紧某项规则、改变结论是否已投入使用），"
+        "必须选 change_condition 并填好 before（当前适用条件）与 after（只改一个关键变量后的新条件），让假设一目了然；连续讨论后分歧已明朗时，也适合用它检验边界。\n"
+        "- 忠实于材料：evidence_ids 填入正文实际用到的、来自「已核实事实」的编号（最多 2 个）。"
+        "当「已核实事实」中正好有能直接支撑你这一句的条目时，顺手带上编号并自然融入论述；没有直接相关的就填 []，宁缺毋滥，"
+        "绝不硬套或过度引申（例如规范要求人工监督，不等于它赞成用 AI）。\n"
         "- 区分事实、推演和待确认的细节：用户没说到的流程细节不要脑补成既定事实；上一轮你自己作出的推断在对方认可前也只是推断；"
         "转述流程时分清“进入复核”“最终通过”“最终拒绝”这些不同环节；演示情境和待核实信息只用来推演或点出信息缺口。\n"
         "- 准确把握用户的实际主张（例如区分允许 AI 查错、允许 AI 替代核心思考等不同边界）：边界不清楚时优先 clarify；"
@@ -160,7 +163,9 @@ def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[Reas
         "- 只有 change_condition 返回 changed_condition，其他任务省略该字段。\n"
         "- 除了 recap 之外，全篇恰好只出现一个问号，而且只放在 challenge 里（reply、position、changed_condition 里不要出现问号）。\n"
         f"- 正文和条件标记总字数不超过 {config.MAX_AGENT_CHARS_SESSION} 字。\n"
-        "- agent_stance 填反方立场的 key；正文围绕反方视角和真实分歧展开，recap 保持中立。\n"
+        "- agent_stance 填反方立场的 key；除 recap 保持中立外，你的论证方向必须始终与反方立场一致。"
+        "当用户在细则上向你的立场作出局部让步时，顺着反方方向继续检验其余仍坚持原立场的部分或更核心的分歧，"
+        "不要反过来替用户的原立场找茬、攻击用户刚刚向你靠拢的那一步。\n"
         "- 只有当用户在最新一句话里用第一人称明确宣布改变原议题立场时，才附加 stance_change（含 stance 和逐字引用的 quote），"
         "并按新立场切到对立站位。首轮、假设里的表态、犹豫或局部让步都不要输出 stance_change。\n"
         + suggestions + "\n" + _base_rules() + "\n" + material

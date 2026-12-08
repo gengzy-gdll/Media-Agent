@@ -155,6 +155,8 @@ def test_challenge_prompt_orders_argument_before_suggestions(client, layered_mod
         assert "不要凭空编造数字" in system
         assert "页面顶部已经标明「反方 Agent」" in system
         assert "不要自我介绍" in system
+        assert "不要反过来替用户的原立场找茬" in system
+        assert "不要藏在 challenge_reason 里" in system
         assert "用户立场：oppose（暂不算是）" in system
         assert "反方立场：support（是，仍是进步）" in system
     assert calls[-1]["history"][0] == {"role": "user", "content": "难以指导研究"}
