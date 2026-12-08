@@ -397,9 +397,12 @@ def test_challenge_checks_resolved_source_title(db, reasoning_model):
 
 def test_challenge_limits_consecutive_clarification_and_evidence(client, reasoning_model):
     open_session, headers, turn, calls = reasoning_model
-    turn.update(task="seek_evidence", reply="当前没有公开的误拒数据。", position="")
+    options = ["如果误差确实均匀，我会考虑试点", "即便数据达标，我仍要求全量人工复核", "需要先看公开口径再决定"]
+    turn.update(task="seek_evidence", reply="当前没有公开的误拒数据。", position="", options=options)
     path, body = open_session()
     assert body["state"] == "reason_clarification" and body["rounds_used"] == 0
+    assert body["messages"][-1]["turn"]["options"] == options
+    turn.pop("options", None)
     turn.update(task="recap", reply="仍缺人工复核后的误拒数据。", challenge="")
     body = client.post(f"{path}/messages", headers=headers, json={"text": "我需要对照人工误拒率。"}).json()
     assert body["state"] == "rejudgment" and body["rounds_used"] == 0

@@ -105,13 +105,14 @@ def challenge_prompt(material: str, intensity: str, *, allowed_tasks: tuple[Reas
     task_rules: dict[ReasoningTask, str] = {
         "clarify": "对方的条件或核心理由还不清楚，先只问清楚一个最关键的边界。"
                    'reply 和 position 留空，把问题写在 challenge。'
-                   '可附带 "options":["选项1","选项2","选项3"]，给三个自然好选的回答方向（每条不超过 60 字）。',
+                   '必须附带 "options":["选项1","选项2","选项3"]，给三个彼此不同、自然好选的第一人称快捷回答（每条不超过 60 字，不要写「其他」），让用户可以直接点击。',
         "challenge_reason": "针对对方的核心理由提一次有分量的反方追问：reply 点出对方思路里一个值得检验的缺口或隐含前提，"
                             "position 讲清反方看重的另一面及其道理，challenge 顺势抛出一句聚焦同一分歧的追问。",
         "change_condition": '换一个具体条件来检验原判断是否依然成立：必填 "changed_condition":{"before":"原条件","after":"改动后的同一个条件"}，'
                             "其他已说好的前提保持不变。reply、position 和 challenge 都围绕改动后的新情况展开。",
         "seek_evidence": "当争议卡在缺少关键事实时选用：reply 说清现在缺哪一项具体信息、为什么它很关键，"
-                         "position 留空，challenge 问如果拿到这项信息会怎样影响对方的判断。不要输出建议字段。",
+                         "position 留空，challenge 问如果拿到这项信息会怎样影响对方的判断。"
+                         '必须附带 "options":["选项1","选项2","选项3"]，给三个彼此不同、自然好选的第一人称快捷回答（每条不超过 60 字，不要写「其他」），让用户可以直接点击。',
         "recap": "温和、中立地收尾：在 reply 里简要梳理对方的主要理由、双方真正分歧在哪里、还有哪些待核实的问题，"
                  "把决定权交还给用户自己。position 和 challenge 留空，不要输出建议字段。",
     }

@@ -103,7 +103,7 @@ def parse_turn_with_reason(
         return None, "invalid_json_object"
     reply, position, challenge = (data.get(key) for key in ("reply", "position", "challenge"))
     task = data.get("task")
-    uses_options = task is None or task == "clarify"
+    uses_options = task is None or task in ("clarify", "seek_evidence")
     if not all(isinstance(value, str) for value in (reply, position, challenge)):
         return None, "invalid_reply_fields"
     raw_options = data.get("options", []) if uses_options and "reply_branches" not in data else []
