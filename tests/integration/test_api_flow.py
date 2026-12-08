@@ -148,13 +148,13 @@ def test_challenge_prompt_orders_argument_before_suggestions(client, layered_mod
     for call in calls:
         system = call["system"]
         assert "[task, agent_stance, evidence_ids, reply, position, challenge]" in system
-        assert system.index("【本轮范围】") < system.index("【材料与推断】")
-        assert system.index("【材料与推断】") < system.index("先写完 reply、position 和 challenge")
-        assert "前轮反方的推断仍是待检验的" in system
-        assert "进入复核、最终通过、最终拒绝是不同结果" in system
-        assert "依据未知时优先提出可比较的核查办法" in system
-        assert "页面会标注「反方 Agent」" in system
-        assert "正文省略角色自我介绍" in system
+        assert system.index("【怎么把话说得像人、说到点子上】") < system.index("【讨论边界与事实依据】")
+        assert system.index("【讨论边界与事实依据】") < system.index("写完反方的 reply、position 和 challenge 之后")
+        assert "上一轮你自己作出的推断" in system
+        assert "进入复核" in system and "最终通过" in system and "最终拒绝" in system
+        assert "不要凭空编造数字" in system
+        assert "页面顶部已经标明「反方 Agent」" in system
+        assert "不要自我介绍" in system
         assert "用户立场：oppose（暂不算是）" in system
         assert "反方立场：support（是，仍是进步）" in system
     assert calls[-1]["history"][0] == {"role": "user", "content": "难以指导研究"}
