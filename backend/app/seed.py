@@ -14,7 +14,7 @@ import argparse
 from sqlalchemy.orm import Session as DBSession
 
 from . import config, topic_loader
-from .database import Base, SessionLocal, engine, ensure_columns
+from .database import Base, SessionLocal, engine, ensure_schema
 from .models import ReviewLog, Source, Topic
 
 
@@ -33,13 +33,15 @@ def seed_all(db: DBSession, force: bool = False) -> dict:
                     epigraph=data.get("epigraph", ""),
                     context=data["context"],
                     question=data.get("question", ""),
-                    facts=data["facts"],
-                    opinions=data["opinions"],
-                    hypotheses=data["hypotheses"],
+                    claims=data["claims"],
+                    challenge_groups=data["challenge_groups"],
+                    judgment_prompt=data["judgment_prompt"],
                     stakeholders=data["stakeholders"],
                     options=data["options"],
                     stance_opposites=data["stance_opposites"],
-                    challenge_script=data["challenge_script"],
+                    consideration_dimensions=data["consideration_dimensions"],
+                    feedback_note=data["feedback_note"],
+                    related_reading=data["related_reading"],
                     related_topic_ids=data["related_topic_ids"],
                     status=data["status"],
                     version=data["version"],
@@ -56,7 +58,9 @@ def seed_all(db: DBSession, force: bool = False) -> dict:
                             title=s["title"],
                             url=s["url"],
                             source_type=s["source_type"],
-                            verified=s["verified"],
+                            publisher=s["publisher"],
+                            published_at=s["published_at"],
+                            language=s["language"],
                             checked_at=s["checked_at"],
                             note=s["note"],
                         )
@@ -70,13 +74,15 @@ def seed_all(db: DBSession, force: bool = False) -> dict:
             existing.epigraph = data.get("epigraph", "")
             existing.context = data["context"]
             existing.question = data.get("question", "")
-            existing.facts = data["facts"]
-            existing.opinions = data["opinions"]
-            existing.hypotheses = data["hypotheses"]
+            existing.claims = data["claims"]
+            existing.challenge_groups = data["challenge_groups"]
+            existing.judgment_prompt = data["judgment_prompt"]
             existing.stakeholders = data["stakeholders"]
             existing.options = data["options"]
             existing.stance_opposites = data["stance_opposites"]
-            existing.challenge_script = data["challenge_script"]
+            existing.consideration_dimensions = data["consideration_dimensions"]
+            existing.feedback_note = data["feedback_note"]
+            existing.related_reading = data["related_reading"]
             existing.related_topic_ids = data["related_topic_ids"]
             existing.version = data["version"]
             db.query(Source).filter(Source.topic_id == data["id"]).delete(synchronize_session=False)
@@ -88,7 +94,9 @@ def seed_all(db: DBSession, force: bool = False) -> dict:
                         title=s["title"],
                         url=s["url"],
                         source_type=s["source_type"],
-                        verified=s["verified"],
+                        publisher=s["publisher"],
+                        published_at=s["published_at"],
+                        language=s["language"],
                         checked_at=s["checked_at"],
                         note=s["note"],
                     )
@@ -121,7 +129,7 @@ if __name__ == "__main__":
         result = reset_and_seed()
     else:
         Base.metadata.create_all(bind=engine)
-        ensure_columns()
+        ensure_schema()
         db = SessionLocal()
         try:
             result = seed_all(db)

@@ -28,7 +28,7 @@
     reason_clarification: { name: "理由澄清", desc: "请回答 Agent 针对你理由的澄清问题" },
     counter_argument: { name: "反方挑战", desc: "请回应 Agent 提出的反对理由" },
     condition_change: { name: "条件变化", desc: "假设条件变化，请考虑是否调整立场" },
-    rejudgment: { name: "重新判断", desc: "请重新选择立场；若立场不变，需选择支持程度的变化" },
+    rejudgment: { name: "重新判断", desc: "请重新选择立场；若明确立场不变，需选择支持程度的变化" },
     feedback: { name: "群体反馈", desc: "查看全体用户的判断统计" },
     done: { name: "已完成", desc: "本会话已完成" },
   };
@@ -105,6 +105,82 @@
     });
   }
 
+  // 每项授权独立询问；关闭、拒绝或失败均不视为同意。
+  async function ensureConsent(item, title, text) {
+    const routeHash = location.hash;
+    const settings = await API.settings();
+    if (location.hash !== routeHash) return false;
+    if (settings[item]) return true;
+    return new Promise((resolve) => {
+      const previousFocus = document.activeElement;
+      const mask = modal(`
+        <h3 id="consent-title" style="margin:0 0 10px">${esc(title)}</h3>
+        <p id="consent-description" class="muted" style="margin:0 0 20px">${esc(text)}</p>
+        <p data-error role="alert" hidden></p>
+        <div style="display:flex;gap:10px;justify-content:flex-end">
+          <button class="btn btn-ghost" data-x="cancel">暂不开启</button>
+          <button class="btn btn-primary" data-x="ok">同意开启</button>
+        </div>`);
+      const dialog = mask.querySelector('.modal');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'consent-title');
+      dialog.setAttribute('aria-describedby', 'consent-description');
+      const cancel = mask.querySelector('[data-x="cancel"]');
+      const ok = mask.querySelector('[data-x="ok"]');
+      let busy = false;
+      let settled = false;
+      const finish = (accepted) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('hashchange', onNavigate);
+        mask.remove();
+        if (previousFocus?.isConnected) previousFocus.focus();
+        resolve(accepted);
+      };
+      const onNavigate = () => finish(false);
+      window.addEventListener('hashchange', onNavigate);
+      // Capture prevents the generic modal backdrop handler from orphaning this promise.
+      mask.addEventListener('click', (event) => {
+        if (event.target !== mask) return;
+        event.stopImmediatePropagation();
+        if (!busy) finish(false);
+      }, true);
+      mask.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          if (!busy) finish(false);
+        }
+        if (event.key === 'Tab') {
+          event.preventDefault();
+          if (!busy) (document.activeElement === cancel ? ok : cancel).focus();
+        }
+      });
+      cancel.onclick = () => { if (!busy) finish(false); };
+      ok.onclick = async () => {
+        if (busy || settled) return;
+        busy = true;
+        cancel.disabled = ok.disabled = true;
+        const error = mask.querySelector('[data-error]');
+        error.hidden = true;
+        try {
+          await API.patchSettings({ [item]: true });
+          if (!settled) { toast('已开启', 'ok'); finish(true); }
+        } catch (e) {
+          if (settled) return;
+          if (e.status === 401) { finish(false); handleErr(e); return; }
+          error.textContent = e.message || '保存失败，请重试或暂不开启。';
+          error.hidden = false;
+        } finally {
+          busy = false;
+          cancel.disabled = ok.disabled = false;
+          if (!settled) ok.focus();
+        }
+      };
+      cancel.focus();
+    });
+  }
+
   function fmtTime(iso) {
     if (!iso) return "";
     // SQLite may return UTC timestamps without a timezone suffix.
@@ -121,7 +197,7 @@
   }
   function stanceLabel(topic, key) {
     const o = optionOf(topic, key);
-    return o ? o.label : key || "";
+    return o ? o.label : key === "undecided" ? "暂不判断" : key || "";
   }
   function stanceChip(topic, key, label = "") {
     if (!key) return `<span class="chip">未表态</span>`;
@@ -283,6 +359,11 @@
     const t = await API.topic(id);
     let wall = [];
     try { wall = await API.topicOpinions(id); } catch { /* 忽略 */ }
+    const verificationLabels = new Map([
+      ['verified', '已核验'], ['pending', '待核实'], ['disputed', '有争议'],
+      ['unverifiable', '不可核验'], ['not_applicable', '不适用'],
+    ]);
+    const factChip = (f) => `<span class="src-chip claim-verification ${f.verification === 'verified' ? 'src-ok' : 'src-unknown'}">事实核验：${verificationLabels.get(f.verification) || '未标注'}</span>`;
 
     $app().innerHTML = `
       <div class="read-wrap">
@@ -297,12 +378,49 @@
 
         <div class="layer active" data-sec="context">
           <div class="prose">${esc(t.context)}</div>
+          <div class="context-materials">
+        <div class="context-block">
+          <div class="layer-tag">可核实的事实</div>
+          ${(t.facts || []).map((f, i) => {
+            const srcs = (f.source_ids || [])
+              .map((sid) => (t.sources || []).find((s) => s.id === sid))
+              .filter(Boolean);
+            return `<div class="fact-item">
+              <span class="no">${i + 1}</span>
+              <div>${esc(f.text)}${factChip(f)}${srcs
+                .map((s) => ` <a class="src-chip" href="${esc(s.url)}" target="_blank" rel="noopener">来源：${esc((s.title || '查看来源').slice(0, 18))}</a>`)
+                .join("")}</div>
+            </div>`;
+          }).join("")}
+        </div>
+
+        <div class="context-block">
+          <div class="layer-tag">不同观点</div>
+          ${(t.opinions || []).map((o) => `
+            <div class="voice-card"><b>${esc(o.label)}</b><p>${esc(o.text)}</p></div>`).join("")}
+        </div>
+
+        ${(t.hypotheses || []).length ? `
+        <div class="context-block">
+          <div class="layer-tag">尚待核实的问题</div>
+          ${(t.hypotheses || []).map((h) => `
+            <div class="hypo-item">${esc(h.text)}<div class="note">※ ${esc(h.note || "待核实")}</div></div>`).join("")}
+        </div>` : ""}
+
+        ${(t.stakeholders || []).length ? `
+        <div class="context-block">
+          <div class="layer-tag">利益相关方</div>
+          <table class="stake-table">
+            ${(t.stakeholders || []).map((s) => `<tr><td>${esc(s.role)}</td><td>${esc(s.interest)}</td></tr>`).join("")}
+          </table>
+        </div>` : ""}
+          </div>
         </div>
 
         <div class="layer" data-sec="stance">
           <div class="prose q-text q-question">${esc(t.question || "")}</div>
           <div class="prose q-text q-repeat">${esc(t.title)}</div>
-          <div class="stance-stage compact judge" id="stance-stage">${stanceStageHtml(t)}</div>
+          <div class="stance-stage compact judge" id="stance-stage">${stanceStageHtml(t, "", true)}</div>
           <p class="faint judge-hint" id="judge-hint"></p>
         </div>
 
@@ -347,9 +465,10 @@
         const last = (m.sessions || []).find((x) => x.topic_id === t.id);
         if (last && last.initial_stance) {
           const c = stage.querySelector(`[data-key="${last.initial_stance}"]`);
-          if (c) c.classList.add(last.initial_stance === "support" ? "selected-support" : "selected-oppose");
+          if (c) selectStanceCard(stage, c);
           stage.classList.add("locked");
           hint.textContent = `你已选择「${stanceLabel(t, last.initial_stance)}」，选择不可更改`;
+          if (!last.finished) hint.insertAdjacentHTML("beforeend", ` · <a href="#/session/${esc(last.id)}">继续讨论 ›</a>`);
           hint.classList.add("locked");
           stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
         }
@@ -360,15 +479,14 @@
       card.onclick = async () => {
         if (!requireAuth("记录判断前请先登录")) return;
         const key = card.dataset.key;
-        stage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
         try {
           const s = await API.createSession(t.id, { intensity: "balanced" });
           await API.judgment(s.id, key, "");
-          stage.querySelectorAll(".stance-card").forEach((c) => {
-            c.classList.remove("selected-support", "selected-oppose");
-            if (c.dataset.key === key) c.classList.add(key === "support" ? "selected-support" : "selected-oppose");
-          });
-          if (hint) { hint.textContent = "已记录你的判断"; setTimeout(() => { hint.textContent = ""; }, 2000); }
+          selectStanceCard(stage, card);
+          stage.classList.add("locked");
+          stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
+          // 合规：判断之后的理由澄清 / 反方挑战 / 重新判断仍在会话页完成（可随时退出）
+          if (hint) hint.innerHTML = `已记录你的判断 · <a href="#/session/${esc(s.id)}">继续：理由澄清与反方挑战 ›</a>`;
           toast("已记录你的判断", "ok");
         } catch (e) { handleErr(e); }
       };
@@ -401,11 +519,23 @@
     }
   }
 
-  function stanceStageHtml(topic, selected) {
-    return (topic.options || []).map((o) => `
-      <div class="stance-card ${o.key} ${selected === o.key ? (o.key === "support" ? "selected-support" : "selected-oppose") : ""}" data-key="${esc(o.key)}">
-        <div class="name">${esc(o.label)}</div>
-      </div>`).join("");
+  function stanceStageHtml(topic, selected, allowDefer = false) {
+    const options = [...(topic.options || [])];
+    if (allowDefer && !options.some((option) => option.key === 'undecided')) {
+      options.push({ key: 'undecided', label: '暂不判断' });
+    }
+    return options.map((o) => `
+      <button type="button" aria-pressed="${selected === o.key}" class="stance-card ${esc(o.key)} ${selected === o.key ? (o.key === 'support' ? 'selected-support' : o.key === 'oppose' ? 'selected-oppose' : 'selected-defer') : ''}" data-key="${esc(o.key)}">
+        <span class="name">${esc(o.label)}</span>
+      </button>`).join('');
+  }
+
+  function selectStanceCard(stage, card) {
+    stage.querySelectorAll('.stance-card').forEach((item) => {
+      item.classList.remove('selected-support', 'selected-oppose', 'selected-defer');
+      item.setAttribute('aria-pressed', String(item === card));
+    });
+    card.classList.add(card.dataset.key === 'support' ? 'selected-support' : card.dataset.key === 'oppose' ? 'selected-oppose' : 'selected-defer');
   }
 
   function wallItemHtml(o) {
@@ -423,10 +553,10 @@
   function sessionMessagesHtml(messages) {
     return messages.map((m) => `
       <div class="msg ${m.role === "user" ? "user" : "agent"}">
-        <div class="who">${m.role === "user" ? "你" : "反"}</div>
+        <div class="who">${m.role === "user" ? "你" : "助"}</div>
         <div>
           <div class="bubble">${esc(m.content)}</div>
-          <div class="stamp">${m.role === "user" ? "你" : "反方 Agent"}${m.agent_stance_label ? ` · ${esc(m.agent_stance_label)}` : ""} · ${fmtTime(m.created_at)}</div>
+          <div class="stamp">${m.role === "user" ? "你" : "讨论辅助 Agent"}${m.agent_stance_label ? ` · ${esc(m.agent_stance_label)}` : ""} · ${fmtTime(m.created_at)}</div>
         </div>
       </div>`).join("");
   }
@@ -453,7 +583,7 @@
     if (!s.finished_at) {
       if (s.state === "initial_judgment") {
         controls = `
-          <div class="stance-stage" id="re-stage">${stanceStageHtml(t, s.initial_stance)}</div>
+          <div class="stance-stage" id="re-stage">${stanceStageHtml(t, s.initial_stance, true)}</div>
           <label class="field"><span>你的理由</span><textarea id="reason-input">${esc(s.initial_reason || "")}</textarea></label>
           <button class="btn btn-primary" id="btn-rejudge">提交初始判断</button>`;
       } else if (["reason_clarification", "counter_argument", "condition_change"].includes(s.state)) {
@@ -469,7 +599,7 @@
             </div>` : ""}
           ${branches.length ? `<fieldset id="reply-reasons" class="reply-reasons" hidden><legend>补充理由（可多选）</legend><div id="reply-reason-list"></div></fieldset>` : ""}
           <div id="chat-compose"${options.length ? " hidden" : ""}>
-            <label class="field"><span>回应反方</span><textarea id="chat-input" placeholder="输入你的回应"></textarea></label>
+            <label class="field"><span>${esc(meta.name)}：你的回应</span><textarea id="chat-input" placeholder="输入你的回应"></textarea></label>
             <button type="button" class="btn btn-primary" id="btn-send">发送</button>
           </div>
           <div class="session-controls">
@@ -506,7 +636,7 @@
             <div class="desc">${esc(meta.desc)}</div>
           </div>
           ${!s.finished_at && ["reason_clarification", "counter_argument", "condition_change"].includes(s.state)
-            ? `<div class="round-dots" title="反方挑战轮数">${dots}</div>` : ""}
+            ? `<div class="round-dots" title="讨论轮数" aria-label="已完成 ${s.rounds_used} / ${s.max_rounds} 轮">${dots}</div>` : ""}
         </div>
         <div class="card">
           <div class="chat" id="chat">${chat}</div>
@@ -521,8 +651,8 @@
   function rejudgmentHtml(s, topic) {
     const same = s.final_stance ? s.final_stance === s.initial_stance : false;
     return `
-      <div class="notice">初始立场：${stanceChip(topic, s.initial_stance)}。请重新选择立场；若与初始立场相同，需选择支持程度的变化。</div>
-      <div class="stance-stage" id="re-stage">${stanceStageHtml(topic, "")}</div>
+      <div class="notice">初始立场：${stanceChip(topic, s.initial_stance)}。请重新选择立场；若明确立场与初始相同，需选择支持程度的变化。</div>
+      <div class="stance-stage" id="re-stage">${stanceStageHtml(topic, "", true)}</div>
       <div id="certainty-box" style="display:none">
         <p class="muted" style="margin:0 0 6px">请选择本次讨论对你支持程度的影响：</p>
         <div class="certainty-row" id="certainty-row">
@@ -657,17 +787,16 @@
     const finalBtn = document.getElementById("btn-rejudge-final");
     const updateBtn = () => {
       if (!finalBtn) return;
-      const same = picked && picked === s.initial_stance;
+      const same = picked && picked !== "undecided" && picked === s.initial_stance;
       finalBtn.disabled = !picked || (same && !certainty);
     };
     stage.querySelectorAll(".stance-card").forEach((card) => {
       card.onclick = () => {
-        stage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
         picked = card.dataset.key;
-        card.classList.add(picked === "support" ? "selected-support" : "selected-oppose");
+        selectStanceCard(stage, card);
         const box = document.getElementById("certainty-box");
-        if (box) box.style.display = picked === s.initial_stance ? "block" : "none";
-        if (box && picked !== s.initial_stance) { certainty = ""; stage.dataset.certainty = ""; }
+        if (box) box.style.display = picked !== "undecided" && picked === s.initial_stance ? "block" : "none";
+        if (box && (picked === "undecided" || picked !== s.initial_stance)) { certainty = ""; stage.dataset.certainty = ""; }
         updateBtn();
       };
     });
@@ -686,7 +815,7 @@
       finalBtn.onclick = async () => {
         const reason = (document.getElementById("re-reason") || {}).value || "";
         try {
-          await API.rejudgment(s.id, picked, reason.trim(), picked === s.initial_stance ? certainty : "");
+          await API.rejudgment(s.id, picked, reason.trim(), picked !== "undecided" && picked === s.initial_stance ? certainty : "");
           const f = await API.finishSession(s.id);
           renderFeedback(f, topic);
         } catch (e) { handleErr(e); }
@@ -696,7 +825,7 @@
     if (rejudgeBtn) {
       // initial_judgment 状态补交
       rejudgeBtn.onclick = async () => {
-        const stanceCard = stage.querySelector(".selected-support, .selected-oppose");
+        const stanceCard = stage.querySelector('[aria-pressed="true"]');
         if (!stanceCard) { toast("请先选择立场", "err"); return; }
         const reason = document.getElementById("reason-input").value.trim();
         try {
@@ -708,22 +837,56 @@
   }
 
   /* ================= 群体反馈 ================= */
+  function distributionSuppressed(distribution) {
+    return distribution.suppressed === true || distribution.n == null ||
+      distribution.n_bucket === '<10' || distribution.groups == null;
+  }
+
+  function distributionPercent(group, cell) {
+    if (!group || group.suppressed || !cell || cell.suppressed) return null;
+    const percent = cell.percent;
+    // Render only server-provided percentages; hidden/missing is never zero.
+    return Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent : null;
+  }
+
+  function distributionHtml(distribution) {
+    if (distributionSuppressed(distribution)) {
+      return '<p class="notice" role="status">样本不足 10 暂不展示统计</p>';
+    }
+    const groups = distribution.groups;
+    const titles = { initial: '初始立场分布', final: '重新判断后分布', after_debate: '辩论后立场分布', changed: '立场变化' };
+    const changed = groups.changed?.cells?.find((cell) => cell.id === 'changed');
+    const undecided = groups.final?.cells?.find((cell) => cell.id === 'undecided');
+    const summary = [
+      distributionPercent(groups.changed, changed) != null && Number.isFinite(distribution.switched)
+        ? `改变立场 ${distribution.switched} 人` : '',
+      distributionPercent(groups.final, undecided) != null && Number.isFinite(distribution.no_judgment)
+        ? `暂不判断 ${distribution.no_judgment} 人` : '',
+    ].filter(Boolean).join(' · ');
+    return `<p class="muted">共 ${esc(distribution.n)} 人完成判断。</p>
+      <div class="dist-grid">${Object.entries(titles).map(([phase, title]) => {
+        const group = groups[phase];
+        if (!group) return '';
+        return `<div><p class="faint">${title}</p>
+          ${(group.cells || []).map((cell) => {
+            const percent = distributionPercent(group, cell);
+            return `<div class="bar-row">
+              <div class="bar-meta"><b>${esc(cell.label || cell.id)}</b><span class="muted">${percent == null ? '比例隐藏' : `${percent}%`}</span></div>
+              ${percent == null ? '' : `<div class="bar" aria-hidden="true"><i class="${cell.id === 'support' ? 'teal' : 'rose'}" style="width:${percent}%"></i></div>`}
+            </div>`;
+          }).join('') || '<p class="muted">比例隐藏</p>'}
+        </div>`;
+      }).join('')}</div>${summary ? `<p class="muted">${esc(summary)}</p>` : ''}`;
+  }
+
   function renderFeedback(f, topic) {
     const d = f.feedback.distribution;
     const ov = d.overall;
-    const pct = (n) => ov.threshold_met ? `${Math.round((n / Math.max(ov.n, 1)) * 100)}%` : `${n} 人`;
-    const bar = (label, count, color, total) => `
-      <div class="bar-row">
-        <div class="bar-meta"><b>${esc(label)}</b><span class="muted">${pct(count)}</span></div>
-        <div class="bar"><i class="${color}" style="width:${Math.min(100, Math.round((count / Math.max(total, 1)) * 100))}%"></i></div>
-      </div>`;
-
     const retention = f.retention || {};
     const retentionNote = retention.history_saved
       ? "你的对话文本与判断已按当前数据权限保存，可在「数据统计」回看。"
-      : "已按数据权限设置清除对话文本；判断结果仍计入统计（可在「我的-设置」调整）。";
+      : "已按数据权限设置清除对话文本；是否计入匿名统计取决于你的独立授权，可在「我的-设置」调整。";
 
-    const cert = ov.certainty || {};
     $app().innerHTML = `
       <div class="read-wrap">
         <div class="page-head">
@@ -731,23 +894,7 @@
         </div>
         <div class="card">
           <h3 class="card-title">立场分布</h3>
-          ${ov.hint ? `<div class="notice">※ ${esc(ov.hint)}</div>` : ""}
-          <p class="muted" style="margin:6px 0 14px">共 ${ov.n} 人完成判断，其中 ${ov.switched} 人在反方挑战后改变了立场${ov.no_judgment ? `，${ov.no_judgment} 人暂不判断` : ""}。</p>
-          <div class="dist-grid">
-            <div>
-              <p class="faint" style="margin:0 0 8px">初始立场分布</p>
-              ${(topic.options || []).map((o) => bar(o.label, (ov.initial || {})[o.key] || 0, o.key === "support" ? "teal" : "rose", ov.n)).join("")}
-            </div>
-            <div>
-              <p class="faint" style="margin:0 0 8px">重新判断后分布</p>
-              ${(topic.options || []).map((o) => bar(o.label, (ov.final || {})[o.key] || 0, o.key === "support" ? "teal" : "rose", ov.n)).join("")}
-            </div>
-          </div>
-          <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
-            <span class="chip chip-violet">立场未变者中：更笃定 ${cert.more_certain || 0} 人</span>
-            <span class="chip">没什么变化 ${cert.no_change || 0} 人</span>
-            <span class="chip chip-gold">更能理解对方 ${cert.understand_other || 0} 人</span>
-          </div>
+          ${distributionHtml(ov)}
         </div>
 
         <div class="notice blue">※ ${esc(retentionNote)}</div>
@@ -1229,8 +1376,7 @@
       const update = () => { submitBtn.disabled = !picked || (picked === me.stance && !certainty); };
       stage.querySelectorAll(".stance-card").forEach((card) => {
         card.onclick = () => {
-          stage.querySelectorAll(".stance-card").forEach((c) => c.classList.remove("selected-support", "selected-oppose"));
-          card.classList.add(card.dataset.key === "support" ? "selected-support" : "selected-oppose");
+          selectStanceCard(stage, card);
           picked = card.dataset.key;
           mask.querySelector("#after-certainty").style.display = picked === me.stance ? "block" : "none";
           update();
@@ -1307,6 +1453,7 @@
     return Object.fromEntries(new URLSearchParams(location.hash.slice(i + 1)).entries());
   }
   async function renderStats(sub, query) {
+    const routeHash = location.hash;
     if (!S.user) {
       $app().innerHTML = `
         <div class="empty" style="padding:90px 20px">
@@ -1317,8 +1464,20 @@
         </div>`;
       return;
     }
-    const mine = await API.myStats();
-    const topics = await API.topics();
+
+    // 点进对应板块时，分别询问开启该数据权限（默认关闭）
+    const CONSENT_BY_SUB = {
+      weekly: { item: "allow_weekly", title: "开启周报统计？", text: "开启后，系统会为你汇总本周完成的判断与辩论，生成个人周报。可随时在「我的-设置」关闭。" },
+      groups: { item: "allow_stats", title: "开启匿名统计？", text: "开启后，你的判断会以匿名方式计入群体分布统计。样本不足 10 时不展示百分比，避免反推个体。" },
+      sessions: { item: "allow_history", title: "保存判断历史？", text: "开启后，会保存你的判断会话与对话文本，供你回看。可随时在「我的-设置」关闭并清除。" },
+      debates: { item: "allow_history", title: "保存辩论历史？", text: "开启后，会保存你的辩论记录与发言，供你回看。可随时在「我的-设置」关闭并清除。" },
+    };
+    if (CONSENT_BY_SUB[sub]) {
+      await ensureConsent(CONSENT_BY_SUB[sub].item, CONSENT_BY_SUB[sub].title, CONSENT_BY_SUB[sub].text);
+    }
+
+    if (location.hash !== routeHash) return;
+    const [mine, topics] = await Promise.all([API.myStats(), API.topics()]);
     const topicOf = (id) => topics.find((t) => t.id === id) || null;
     const PER_PAGE = 8;
     const q = query || {};
@@ -1327,29 +1486,17 @@
     // ---------- 通用：比例文字 x/y ----------
     const frac = (a, b) => (b ? `${a} / ${b}` : "—");
 
-    // ---------- 群体分布：初始 / 辩论后 两张 2x2 + 人口统计学分组 ----------
-    const distCardHtml = async ({ t, d }) => {
+    if (location.hash !== routeHash) return;
+
+    // ---------- 群体分布：服务端 stats-v1 抑制后的百分比；详情页按年龄段 / 性别分组 ----------
+    const distCardHtml = ({ t, d }) => {
       const ov = d.overall;
-      const total = Math.max(ov.n, 1);
-      const opts = t.options || [];
-      const bar = (label, count, color) => `
-        <div class="bar-row">
-          <div class="bar-meta"><b>${esc(label)}</b><span class="muted">${count} 人 · ${Math.round((count / total) * 100)}%</span></div>
-          <div class="bar"><i class="${color}" style="width:${Math.round((count / total) * 100)}%"></i></div>
-        </div>`;
       return `
         <div class="card">
           <h3 class="card-title">${esc(t.title)}</h3>
-          <div class="dist-grid">
-            <div>
-              <p class="faint" style="margin:0 0 8px">初始立场分布</p>
-              ${opts.map((o) => bar(o.label, (ov.initial || {})[o.key] || 0, o.key === "support" ? "teal" : "rose")).join("")}
-            </div>
-            <div>
-              <p class="faint" style="margin:0 0 8px">辩论后立场分布</p>
-              ${opts.map((o) => bar(o.label, (ov.final || {})[o.key] || 0, o.key === "support" ? "teal" : "rose")).join("")}
-            </div>
-          </div>
+          ${distributionHtml(ov)}
+          <button class="btn btn-sm btn-ghost" data-group="${esc(t.id)}" style="margin-top:12px">按年龄段分组</button>
+          <div id="group-area-${esc(t.id)}"></div>
           <div class="dist-foot"><a class="btn btn-sm btn-detail" href="#/stats/groups/${esc(t.id)}">详情</a></div>
         </div>`;
     };
@@ -1370,6 +1517,12 @@
           <span class="faint">${fmtTime(s.created_at)}</span>
         </div>
         ${uniq.length > 3 ? `<div class="trail-full" style="display:none">${full}</div>` : ""}
+        <div class="h-detail">讨论 ${s.rounds_used}/${s.max_rounds} 轮${s.state_label ? ` · ${esc(s.state_label)}` : ""}</div>
+        ${s.finished ? `
+          <details class="session-review" data-session-review="${esc(s.id)}">
+            <summary><span class="review-open">展开回顾</span><span class="review-close">收起回顾</span></summary>
+            <div class="session-review-body"></div>
+          </details>` : ""}
       </div>`;
     };
 
@@ -1432,18 +1585,101 @@
       return;
     }
 
+    // 分组表：按服务端抑制结果展示“辩论后 / 重新判断后”的百分比，不展示被抑制的人数
+    function groupTableHtml(g, head, nameOf) {
+      const columns = new Map();
+      (g.groups || []).forEach((grp) => (grp.groups?.final?.cells || []).forEach((cell) => columns.set(cell.id, cell.label || cell.id)));
+      if (!columns.size) (g.options || []).forEach((option) => columns.set(option.key, option.label));
+      const rows = (g.groups || []).map((grp) => {
+        if (distributionSuppressed(grp)) return `<tr>
+          <td>${esc(nameOf(grp.group))}</td><td colspan="${1 + columns.size}">样本不足 10 暂不展示统计</td></tr>`;
+        return `<tr>
+          <td>${esc(nameOf(grp.group))}</td><td>${esc(grp.n)} 人</td>
+          ${[...columns.keys()].map((id) => {
+            const group = grp.groups?.final;
+            const percent = distributionPercent(group, group?.cells?.find((cell) => cell.id === id));
+            return `<td>${percent == null ? '比例隐藏' : `${percent}%`}</td>`;
+          }).join('')}
+        </tr>`;
+      }).join("");
+      return `
+        <table class="list" style="margin-top:12px">
+          <thead><tr><th>${esc(head)}</th><th>样本</th>${[...columns.values()].map((label) => `<th>${esc(label)}</th>`).join("")}</tr></thead>
+          <tbody>${rows || `<tr><td colspan="${2 + columns.size}" class="faint">暂无已披露该信息的样本</td></tr>`}</tbody>
+        </table>
+        <p class="faint" style="margin-top:6px">隐藏的比例不表示 0，也不参与补算。</p>`;
+    }
+
+    // 群体分布列表内的“按年龄段分组”展开
+    function bindAgeGroups() {
+      document.querySelectorAll("[data-group]").forEach((btn) => {
+        btn.onclick = async () => {
+          const tid = btn.dataset.group;
+          const area = document.getElementById(`group-area-${tid}`);
+          if (area.childElementCount) { area.innerHTML = ""; btn.textContent = "按年龄段分组"; return; }
+          btn.disabled = true;
+          try {
+            const g = await API.topicStats(tid, "age_group");
+            area.innerHTML = groupTableHtml(g, "年龄段", (name) => `${name} 岁`);
+            btn.textContent = "收起分组";
+          } catch (e) { handleErr(e); }
+          finally { btn.disabled = false; }
+        };
+      });
+    }
+
+    // 判断历史：展开回顾时再加载对话
+    function bindSessionReviews() {
+      document.querySelectorAll("[data-session-review]").forEach((details) => {
+        const body = details.querySelector(".session-review-body");
+        let loading = false;
+        let loaded = false;
+
+        async function loadReview() {
+          if (loading || loaded) return;
+          loading = true;
+          body.innerHTML = '<p class="muted" role="status">正在加载对话…</p>';
+          try {
+            const session = await API.session(details.dataset.sessionReview);
+            const messages = session.messages || [];
+            const reason = session.final_stance && session.final_reason?.trim()
+              ? `<div class="session-review-reason"><strong>重新判断理由</strong><p>${esc(session.final_reason)}</p></div>` : "";
+            body.innerHTML = messages.length
+              ? `<div class="chat">${sessionMessagesHtml(messages)}</div>${reason}<div class="session-controls"><button type="button" class="btn btn-sm" data-export-review>导出 JSON</button></div>`
+              : '<p class="muted">没有保留对话。</p>';
+            const exportButton = body.querySelector("[data-export-review]");
+            if (exportButton) exportButton.onclick = () => downloadSessionReview(session);
+            loaded = true;
+          } catch {
+            body.innerHTML = '<p class="muted" role="status">加载对话失败。 <button type="button" class="btn btn-sm">重试</button></p>';
+            const retry = body.querySelector("button");
+            retry.onclick = loadReview;
+            if (details.open) retry.focus();
+          } finally {
+            loading = false;
+          }
+        }
+
+        details.addEventListener("toggle", () => {
+          if (details.open) loadReview();
+        });
+      });
+    }
+
     if (sub === "groups") {
       const cards = await Promise.all(topics.map(async (t) => {
         try { return { t, d: await API.topicStats(t.id) }; } catch { return null; }
       }));
+      if (location.hash !== routeHash) return;
       const items = cards.filter(Boolean);
       const pg = paginate(items, pageNum(), PER_PAGE);
       $app().innerHTML = `
         <div class="subbar"><a class="back" href="#/stats">返回</a></div>
         <div class="page-head"><h2 class="page-title">群体分布</h2></div>
-        ${pg.slice.length ? (await Promise.all(pg.slice.map(distCardHtml))).join("") : '<p class="faint">还没有可展示的群体数据。</p>'}
+        ${pg.slice.length ? pg.slice.map(distCardHtml).join("") : '<p class="faint">还没有可展示的群体数据。</p>'}
         ${pagerHtml(pg, "groups")}`;
       bindPager($app(), "groups", (n) => { location.hash = `#/stats/groups?page=${n}`; });
+      bindAgeGroups();
       return;
     }
 
@@ -1453,17 +1689,7 @@
       if (!t) { $app().innerHTML = '<div class="empty">议题不存在</div>'; return; }
       const by = ["age_group", "gender"].includes(q.by) ? q.by : "age_group";
       const g = await API.topicStats(tid, by).catch(() => null);
-      const opts = (t.options || []).slice(0, 2);
-      const colName = (key) => ({ support: "支持", oppose: "反对" }[key] || key);
-      const head = `<th>人数</th>${opts.map((o) => `<th>初始${colName(o.key)}</th>`).join("")}${opts.map((o) => `<th>辩论后${colName(o.key)}</th>`).join("")}`;
-      let rows = "";
-      if (g) {
-        rows = (g.groups || []).map((grp) => `
-          <tr><td>${esc(GROUP_NAMES[grp.group] || grp.group)}</td><td>${grp.n}</td>
-            ${opts.map((o) => `<td>${(grp.initial || {})[o.key] || 0}</td>`).join("")}
-            ${opts.map((o) => `<td>${(grp.final || {})[o.key] || 0}</td>`).join("")}
-          </tr>`).join("");
-      }
+      if (location.hash !== routeHash) return;
       $app().innerHTML = `
         <div class="subbar"><a class="back" href="#/stats/groups">返回</a></div>
         <div class="page-head"><h2 class="page-title">${esc(t.title)}</h2></div>
@@ -1472,12 +1698,30 @@
           <a class="${by === "gender" ? "on" : ""}" href="#/stats/groups/${esc(tid)}?by=gender">按性别分组</a>
         </div>
         <div class="card" style="margin-top:14px">
-          ${g ? `<div class="table-wrap"><table class="list demo-table">
-            <thead><tr><th>分组</th>${head}</tr></thead>
-            <tbody>${rows || '<tr><td colspan="6" class="faint">暂无已披露该信息的用户</td></tr>'}</tbody>
-          </table></div>` : '<p class="faint">加载失败</p>'}
+          ${g ? `<div class="table-wrap">${groupTableHtml(g, by === "gender" ? "性别" : "年龄段", (name) => GROUP_NAMES[name] || name)}</div>` : '<p class="faint">加载失败</p>'}
           <p class="faint" style="margin:10px 0 0">未披露年龄或性别的用户不参与对应分组统计。</p>
         </div>`;
+      return;
+    }
+
+    if (sub === "weekly") {
+      // 周报（需单独开启 allow_weekly）；未开启时只显示说明
+      const w = mine.weekly;
+      const weeklyBody = w ? `
+        <div class="tiles">
+          <div class="tile"><div class="num">${w.participated}</div><div class="lbl">本周完成的判断</div></div>
+          <div class="tile"><div class="num">${w.switched}</div><div class="lbl">本周改变立场</div></div>
+          <div class="tile"><div class="num">${w.debates_finished}</div><div class="lbl">本周完成的辩论</div></div>
+          <div class="tile"><div class="num">${w.minority_times}</div><div class="lbl">本周身处少数派</div></div>
+          <div class="tile"><div class="num">${w.certainty_more}</div><div class="lbl">更笃定了</div></div>
+          <div class="tile"><div class="num">${w.certainty_understand}</div><div class="lbl">更能理解对方</div></div>
+        </div>
+        ${(w.topics_seen || []).length ? `<p class="muted" style="margin:14px 0 0">本周参与的议题：${w.topics_seen.map((id) => esc((topicOf(id) || {}).title || id)).join("、")}</p>` : ""}`
+        : `<p class="muted">${esc(mine.weekly_note || "")}</p>`;
+      $app().innerHTML = `
+        <div class="subbar"><a class="back" href="#/stats">返回</a></div>
+        <div class="page-head"><h2 class="page-title">本周统计</h2></div>
+        <div class="card">${weeklyBody}</div>`;
       return;
     }
 
@@ -1499,7 +1743,8 @@
           b.textContent = open ? "查看详情" : "收起";
         };
       });
-      $app().querySelectorAll("[data-goto]").forEach((el) => { el.onclick = (e) => { if (e.target.closest("button")) return; location.hash = el.dataset.goto; }; });
+      $app().querySelectorAll("[data-goto]").forEach((el) => { el.onclick = (e) => { if (e.target.closest("button, details")) return; location.hash = el.dataset.goto; }; });
+      bindSessionReviews();
       return;
     }
 
@@ -1527,6 +1772,7 @@
       </div>
       <div class="jump-list" style="margin-top:18px">
         <a class="jump-item" href="#/stats/detail"><span class="ji-main"><span class="ji-title">详细统计</span></span><span class="ji-go">›</span></a>
+        <a class="jump-item" href="#/stats/weekly"><span class="ji-main"><span class="ji-title">本周统计</span></span><span class="ji-go">›</span></a>
         <a class="jump-item" href="#/stats/groups"><span class="ji-main"><span class="ji-title">群体分布</span></span><span class="ji-go">›</span></a>
         <a class="jump-item" href="#/stats/sessions"><span class="ji-main"><span class="ji-title">我的判断历史</span></span><span class="ji-go">›</span></a>
         <a class="jump-item" href="#/stats/debates"><span class="ji-main"><span class="ji-title">我的辩论历史</span></span><span class="ji-go">›</span></a>
@@ -1580,8 +1826,12 @@
 
     const privacyBody = `
       <div class="card">
-        <div class="switch-row"><div class="info"><b>加入群体画像与个人分析</b><p>允许你的判断与观点以匿名方式加入群体画像，并在本地为你生成个人统计与分析。</p></div>
-          <label class="switch"><input type="checkbox" id="sw-contribute" ${settings.contribute ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>保存历史记录</b><p>允许保存你的判断会话与对话文本，可在「数据统计」回看。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-history" aria-label="保存历史记录" ${settings.allow_history ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>加入匿名统计</b><p>允许你的判断（匿名）计入群体统计，样本不足时不展示百分比。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-stats" aria-label="加入匿名统计" ${settings.allow_stats ? "checked" : ""} /><span class="track"></span></label></div>
+        <div class="switch-row"><div class="info"><b>生成个人周报</b><p>允许为你生成个人统计与周报。</p></div>
+          <label class="switch"><input type="checkbox" id="sw-weekly" aria-label="生成个人周报" ${settings.allow_weekly ? "checked" : ""} /><span class="track"></span></label></div>
         <div class="switch-row"><div class="info"><b>辩论匹配成功</b><p>真人对手就座时提醒我</p></div>
           <label class="switch"><input type="checkbox" id="sw-match" ${settings.notify_match ? "checked" : ""} /><span class="track"></span></label></div>
         <div class="switch-row"><div class="info"><b>轮到我发言</b><p>人人辩论中对方发言后提醒我</p></div>
@@ -1669,15 +1919,21 @@
       const el = document.getElementById(id);
       if (!el) return;
       el.onchange = async () => {
+        if (el.disabled) return;
+        const requested = el.checked;
+        el.disabled = true;
         try {
-          const r = await API.patchSettings(body(el.checked));
+          const r = await API.patchSettings(body(requested));
           const purged = r.purged || {};
           const cleaned = (purged.messages || 0) + (purged.sessions || 0) + (purged.debate_messages || 0);
           toast(cleaned > 0 ? `权限已更新：已清理 ${cleaned} 条对应数据` : "权限已更新", "ok");
-        } catch (e) { handleErr(e); el.checked = !el.checked; }
+        } catch (e) { handleErr(e); el.checked = !requested; }
+        finally { el.disabled = false; }
       };
     };
-    bindSetting("sw-contribute", (v) => ({ contribute: v }));
+    bindSetting("sw-history", (v) => ({ allow_history: v }));
+    bindSetting("sw-stats", (v) => ({ allow_stats: v }));
+    bindSetting("sw-weekly", (v) => ({ allow_weekly: v }));
     bindSetting("sw-match", (v) => ({ notify_match: v }));
     bindSetting("sw-turn", (v) => ({ notify_turn: v }));
     bindSetting("sw-topic", (v) => ({ notify_topic: v }));
@@ -1999,11 +2255,12 @@
           domain: document.getElementById("nt-domain").value,
           summary: document.getElementById("nt-summary").value.trim(),
           context: document.getElementById("nt-context").value.trim(),
-          options: [
-            { key: "support", label: "支持" },
-            { key: "oppose", label: "反对" },
-          ],
         };
+        // 编辑未提供选项设置：省略该字段，由后端沿用现有选项（含自动追加的暂不判断）。
+        if (!editId) body.options = [
+          { key: "support", label: "支持" },
+          { key: "oppose", label: "反对" },
+        ];
         const raw = detailEl.value.trim();
         if (raw) {
           const extra = JSON.parse(raw);

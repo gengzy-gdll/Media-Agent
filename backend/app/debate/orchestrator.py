@@ -1,12 +1,22 @@
 """Agent 编排器：状态机由后端规则执行，Agent 不直接决定状态。
 
-初始判断后，澄清、反方挑战和条件变化按已验证的单轮任务推进，
-最终进入重新判断和反馈（见 docs/ARCHITECTURE.md）。
+状态流转（docs/ARCHITECTURE.md）：每个阶段走到哪里由预定义日程决定，
+日程之外没有捷径：
+
+  明确立场：C → CA → CC → CA → CC（按 max_rounds 截断，1–5 由用户控制）
+  暂不判断：C → C  → CC → CC（max_rounds 固定为 4，全程不进反方挑战）
+  C = 理由澄清，CA = 反方挑战，CC = 条件变化
+
+每轮的发言素材来自议题预写的 challenge_groups：按 (stage, 目标立场) 过滤后
+按 (sequence, group_key) 确定性选取；bridge 逐字前置，措辞按强度取 intensity=1/2。
 
 约束由程序强制执行：
-- 反方挑战轮数上限（默认 3，1–5 由用户控制），澄清阶段仅 1 问 1 答；
+- 反方挑战轮数上限（默认 3，1–5 由用户控制）；
 - 任何阶段用户都可以退出讨论 / 暂不判断 / 降低强度；
-- 模型失败或输出违规时，明确标注降级。
+- 模型失败或输出违规时，回退到议题预写素材，并明确标注降级。
+
+每一轮由模型按“单轮推理任务”生成（lsw：clarify / challenge_reason / change_condition /
+seek_evidence / recap），但允许的任务由日程当前阶段决定，模型不能跳出日程。
 """
 
 from __future__ import annotations
@@ -54,6 +64,29 @@ PHASE_STATE_LABELS = {
 CHAT_STATES = ("reason_clarification", "counter_argument", "condition_change")
 
 END_DISCUSSION_NOTE = "（已结束反方挑战，请进行重新判断。）"
+RECAP_NOTE = "讨论到这里。重新判断由你自己决定，两种选择都合理。"
+
+UNDECIDED = "undecided"
+
+# 阶段日程。索引 0 的澄清在提交初始判断时立即给出。
+STANCE_SCHEDULE = (
+    "clarification",
+    "counter_argument",
+    "condition_change",
+    "counter_argument",
+    "condition_change",
+)
+DEFER_SCHEDULE = ("clarification", "clarification", "condition_change", "condition_change")
+DEFER_ROUNDS = len(DEFER_SCHEDULE)
+
+STAGE_STATES = {
+    "clarification": "reason_clarification",
+    "counter_argument": "counter_argument",
+    "condition_change": "condition_change",
+}
+
+# 措辞强度 → 预写变体。犀利与平衡共用变体 2（契约只保留两级）。
+INTENSITY_LEVEL = {"gentle": 1, "balanced": 2, "sharp": 2}
 
 
 @dataclass
@@ -92,7 +125,7 @@ def opposite_stance(topic: Topic, stance: str) -> str:
             return targets[0]
     # 兜底：选一个不同的立场
     for o in (topic.options or []):
-        if o.get("key") not in (stance, "undecided"):
+        if o.get("key") not in (stance, UNDECIDED):
             return o.get("key")
     return stance
 
@@ -107,11 +140,52 @@ def clamp_intensity(value: str | None, default: str = "balanced") -> str:
     return value if value in config.INTENSITIES else default
 
 
-def _script_message(topic: Topic, phase: str, index: int) -> str | None:
-    scripts = (topic.challenge_script or {}).get(phase) or []
-    if not scripts:
+def is_defer(session) -> bool:
+    """初始判断为“暂不判断”的用户走独立日程：全程不进入反方挑战。"""
+    return (session.initial_stance or "") == UNDECIDED
+
+
+def schedule_for(session) -> tuple[str, ...]:
+    full = DEFER_SCHEDULE if is_defer(session) else STANCE_SCHEDULE
+    return full[: max(1, min(session.max_rounds, len(full)))]
+
+
+def _stage_ordinal(session, index: int) -> int:
+    """同一个阶段是第几次出现（首个为 0），用于在预写素材里轮换。"""
+    stages = schedule_for(session)
+    return stages[: index + 1].count(stages[index]) - 1
+
+
+def select_group(topic: Topic, stage: str, stance: str, ordinal: int) -> dict | None:
+    """确定性选取预写挑战分组：先按阶段与目标立场过滤，再按序号轮换。"""
+    candidates = sorted(
+        (
+            g
+            for g in (topic.challenge_groups or [])
+            if g.get("stage") == stage
+            and (not g.get("target_option_ids") or stance in g["target_option_ids"])
+        ),
+        key=lambda g: (g.get("sequence", 0), g.get("group_key", "")),
+    )
+    if not candidates:
         return None
-    return scripts[index % len(scripts)]
+    return candidates[ordinal % len(candidates)]
+
+
+def group_text(group: dict | None, intensity: str) -> str | None:
+    if not group:
+        return None
+    level = INTENSITY_LEVEL.get(intensity, 2)
+    variants = {v.get("intensity"): v.get("text", "") for v in group.get("variants") or []}
+    return variants.get(level) or variants.get(2) or next(iter(variants.values()), "") or None
+
+
+def _bridge_of(group: dict | None) -> str:
+    """bridge 逐字使用，只在缺少句末标点时补一个句号便于阅读。"""
+    bridge = (group.get("bridge") or "").strip() if group else ""
+    if bridge and bridge[-1] not in "。！？…；：":
+        bridge += "。"
+    return bridge
 
 
 def _model_reply(system: str, text: str, history: list[dict], *,
@@ -128,46 +202,8 @@ def _log_degraded(stage: str, reason: str, raw: str | None = None) -> None:
         logger.warning("Challenge Agent rejected reply stage=%s preview=%r", stage, llm.safe_log_value(raw, 500))
 
 
-TASK_STATES: dict[challenge_turn.ReasoningTask, str] = {
-    "clarify": "reason_clarification",
-    "challenge_reason": "counter_argument",
-    "change_condition": "condition_change",
-    "seek_evidence": "reason_clarification",
-    "recap": "rejudgment",
-}
-CHALLENGE_TASKS: tuple[challenge_turn.ReasoningTask, ...] = ("challenge_reason", "change_condition")
-OPENING_TASKS: tuple[challenge_turn.ReasoningTask, ...] = ("clarify", *CHALLENGE_TASKS, "seek_evidence")
-
-
-def _allowed_tasks(session, history, *, opening: bool, text: str) -> tuple[challenge_turn.ReasoningTask, ...]:
-    if opening:
-        return OPENING_TASKS if text.strip() else ("clarify",)
-    if session.rounds_used >= session.max_rounds:
-        return ("recap",)
-    latest_agent = next((message for message in reversed(history) if message["role"] == "agent"), None)
-    if latest_agent:
-        last_task = latest_agent["task"]
-        if last_task in ("clarify", "seek_evidence") or (
-            last_task is None and latest_agent["state"] == "reason_clarification"
-        ):
-            return (*CHALLENGE_TASKS, "recap")
-    return (*OPENING_TASKS, "recap")
-
-
-def _challenge_fallback(topic, session, *, opening: bool, stage: str) -> AgentStep:
-    if opening:
-        script = _script_message(topic, "clarification", 0)
-        return AgentStep(script or "你的判断主要依据什么？", True)
-    if stage == "recap":
-        session.state = "rejudgment"
-        return AgentStep(_script_message(topic, "recap", 0) or END_DISCUSSION_NOTE, True)
-    session.rounds_used += 1
-    condition = session.rounds_used > 1 and session.rounds_used == session.max_rounds
-    session.state = "condition_change" if condition else "counter_argument"
-    return AgentStep("本轮未能生成反方发言。你可以继续说明理由，或结束讨论。", True)
-
-
 def _checked_stance(turn, topic: Topic, current: str, text: str, *, opening: bool) -> str:
+    before = current
     change = turn.pop("stance_change", None)
     if change is not None:
         if opening or not isinstance(change, dict):
@@ -178,37 +214,87 @@ def _checked_stance(turn, topic: Topic, current: str, text: str, *, opening: boo
         if not isinstance(quote, str) or not quote.strip() or quote not in text:
             raise ValueError("missing_stance_change_evidence")
         current = stance
-    if turn.get("agent_stance") != opposite_stance(topic, current):
+    # 暂不判断的用户没有“反方”，不校验站位
+    if before != UNDECIDED and current != UNDECIDED and turn.get("agent_stance") != opposite_stance(topic, current):
         raise ValueError("stance_mismatch")
     return current
 
 
-def _challenge_step(db, topic, session, text, *, opening=False) -> AgentStep:
+def current_stance(topic: Topic, session, history: list[dict]) -> str:
+    current = session.initial_stance or ""
+    for message in reversed(history):
+        if message.get("user_stance"):
+            current = message["user_stance"]
+            break
+    return current
+
+
+# 日程阶段 → 本轮允许模型选择的推理任务（lsw 的单轮任务协议，受日程约束）
+CHALLENGE_TASKS: tuple[challenge_turn.ReasoningTask, ...] = ("challenge_reason", "change_condition")
+STAGE_TASKS: dict[str, tuple[challenge_turn.ReasoningTask, ...]] = {
+    "clarification": ("clarify", "seek_evidence"),
+    "counter_argument": ("challenge_reason",),
+    "condition_change": ("change_condition",),
+    "recap": ("recap",),
+}
+
+
+def _allowed_tasks(session, stage: str, ordinal: int, text: str) -> tuple[challenge_turn.ReasoningTask, ...]:
+    if stage == "clarification" and ordinal == 0:
+        # 首轮：理由为空只能澄清；理由明确时允许直接检验（暂不判断除外，不进反方挑战）
+        if not text.strip():
+            return ("clarify",)
+        if is_defer(session):
+            return ("clarify", "change_condition", "seek_evidence")
+        return ("clarify", *CHALLENGE_TASKS, "seek_evidence")
+    return STAGE_TASKS[stage]
+
+
+def _apply_bridge(turn, group: dict | None) -> None:
+    bridge = _bridge_of(group)
+    if not bridge:
+        return
+    if turn["reply"]:
+        turn["reply"] = bridge + turn["reply"]
+    elif turn["challenge"]:
+        turn["challenge"] = bridge + turn["challenge"]
+
+
+def _challenge_step(db, topic, session, text, *, stage: str, ordinal: int) -> AgentStep:
     history = session_history(db, session.id)
-    allowed_tasks = _allowed_tasks(session, history, opening=opening, text=text)
-    stage = "opening" if opening else "recap" if allowed_tasks == ("recap",) else "counter_argument"
+    current = current_stance(topic, session, history)
+    opening = stage == "clarification" and ordinal == 0
+    group = select_group(topic, stage, current, ordinal) if stage != "recap" else None
+    fallback = group_text(group, session.intensity)
+    allowed_tasks = _allowed_tasks(session, stage, ordinal, text)
+    debug_stage = "opening" if opening else stage
+
     raw = None
     reason = "model_disabled"
     if config.LLM_ENABLED:
-        current = next(
-            (message["user_stance"] for message in reversed(history) if message["user_stance"]),
-            session.initial_stance,
-        )
-        opponent = opposite_stance(topic, current)
         sources = db.query(Source).filter_by(topic_id=topic.id).all()
         material, evidence_sources = prompts.challenge_material(topic, sources)
         system = prompts.challenge_prompt(material, session.intensity, allowed_tasks=allowed_tasks)
-        system += (
-            f"\n用户立场：{current}（{stance_label(topic, current)}）。"
-            f"反方立场：{opponent}（{stance_label(topic, opponent)}）。"
-        )
-        if not opening:
-            for stance in (option["key"] for option in (topic.options or []) if option["key"] != current):
-                system += f" 用户明确改为 {stance} 时，agent_stance 填 {opposite_stance(topic, stance)}。"
-
+        if current == UNDECIDED:
+            system += (
+                "\n用户暂不判断。你是讨论辅助，不代表任何立场，不进行反方挑战；agent_stance 填空字符串。"
+            )
+        else:
+            opponent = opposite_stance(topic, current)
+            system += (
+                f"\n用户立场：{current}（{stance_label(topic, current)}）。"
+                f"反方立场：{opponent}（{stance_label(topic, opponent)}）。"
+            )
+            if not opening:
+                for stance in (o.get("key") for o in (topic.options or [])):
+                    if not stance or stance in (current, UNDECIDED):
+                        continue
+                    system += f" 用户明确改为 {stance} 时，agent_stance 填 {opposite_stance(topic, stance)}。"
         try:
-            max_tokens = 3000 if any(task in allowed_tasks for task in CHALLENGE_TASKS) else config.MAX_AGENT_CHARS_SESSION * 2
-            raw = _model_reply(system, text, history, max_tokens=max_tokens, debug_stage=stage, keep_initial=True)
+            max_tokens = (3000 if any(task in allowed_tasks for task in CHALLENGE_TASKS)
+                          else config.MAX_AGENT_CHARS_SESSION * 2)
+            raw = _model_reply(system, text, history, max_tokens=max_tokens, debug_stage=debug_stage,
+                               keep_initial=True)
             turn, parse_error = challenge_turn.parse_turn_with_reason(
                 raw, config.MAX_AGENT_CHARS_SESSION, require_position=False,
             )
@@ -242,14 +328,20 @@ def _challenge_step(db, topic, session, text, *, opening=False) -> AgentStep:
                        for title in titles):
                     raise ValueError("source_title_guardrail_rejected")
                 turn["source_titles"] = titles
-            session.state = TASK_STATES[task]
-            if task in CHALLENGE_TASKS:
-                session.rounds_used += 1
-            return AgentStep(challenge_turn.turn_content(turn), False, turn=None if task == "recap" else turn)
+            if task == "recap":
+                return AgentStep(challenge_turn.turn_content(turn), False)
+            _apply_bridge(turn, group)
+            return AgentStep(challenge_turn.turn_content(turn), False, turn=turn)
         except (llm.LLMError, ValueError) as exc:
             reason = str(exc)
-    _log_degraded(stage, reason, raw)
-    return _challenge_fallback(topic, session, opening=opening, stage=stage)
+    _log_degraded(debug_stage, reason, raw)
+    if stage == "recap":
+        return AgentStep(RECAP_NOTE, True)
+    if fallback:
+        return AgentStep(f"{_bridge_of(group)}{fallback}", True)
+    if stage == "clarification":
+        return AgentStep("你的判断主要依据什么？", True)
+    return AgentStep("本轮未能生成反方发言。你可以继续说明理由，或结束讨论。", True)
 
 
 def add_message(db: DBSession, session_id: str, role: str, content: str, state: str) -> Message:
@@ -287,15 +379,28 @@ def step_after_user_message(
     session,
     user_text: str,
 ) -> AgentStep:
-    """根据当前状态生成下一条 Agent 消息，并推进状态。
+    """根据日程生成下一条 Agent 消息，并推进状态。
 
     调用方负责：先保存用户消息，再调用本函数，最后保存 Agent 消息与状态。
     """
     if session.state not in CHAT_STATES:
         raise ValueError(f"状态 {session.state} 不接受自由发言")
 
-    return _challenge_step(db, topic, session, user_text)
+    stages = schedule_for(session)
+    index = int(session.rounds_used or 0)
+    if index >= len(stages):
+        session.state = "rejudgment"
+        return _challenge_step(db, topic, session, user_text, stage="recap", ordinal=0)
+
+    stage = stages[index]
+    session.rounds_used = index + 1
+    session.state = STAGE_STATES[stage]
+    return _challenge_step(db, topic, session, user_text, stage=stage, ordinal=_stage_ordinal(session, index))
 
 
 def clarification_step(db: DBSession, topic: Topic, session, user_reason: str) -> AgentStep:
-    return _challenge_step(db, topic, session, user_reason, opening=True)
+    """提交初始判断后立即给出的第一条（日程第 0 项）。"""
+    stages = schedule_for(session)
+    session.rounds_used = 1
+    session.state = STAGE_STATES[stages[0]]
+    return _challenge_step(db, topic, session, user_reason, stage=stages[0], ordinal=0)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session as DBSession
 
 from .models import Debate, DebateMessage, DebateParticipant, Message, SessionRecord, Source, Topic, utcnow
+from .topic_loader import legacy_projections
 from .debate.challenge_turn import turn_content
 from .debate.orchestrator import CERTAINTY_LABELS, PHASE_STATE_LABELS, message_turn, stance_label
 
@@ -19,12 +20,15 @@ def _iso_utc(dt) -> str:
 
 
 def source_payload(s: Source) -> dict:
+    """来源只描述“这是哪份材料”；是否可信由引用它的 claim.verification 表达。"""
     return {
-        "id": s.id,
+        "id": s.id.split("::", 1)[1] if "::" in s.id else s.id,
         "title": s.title,
         "url": s.url,
         "source_type": s.source_type,
-        "verified": s.verified,
+        "publisher": s.publisher,
+        "published_at": s.published_at,
+        "language": s.language,
         "checked_at": s.checked_at,
         "note": s.note,
     }
@@ -50,20 +54,35 @@ def topic_card(topic: Topic, participants_n: int | None = None, participated: bo
 
 
 def topic_payload(topic: Topic, sources: list[Source]) -> dict:
+    """议题详情。claims 是唯一的材料视图：每条都带自己的核验状态。
+
+    challenge_groups 不对外暴露——提前给出挑战素材会让“挑战”失效。
+
+    facts / opinions / hypotheses 是由 claims 派生的只读兼容视图（字段名沿用旧版），
+    供尚未迁移的阅读页面使用；写入一律以 claims 为准，这三个字段不落库。
+    source.verified 故意不输出：来源级核验已取消，核验状态只在 claim.verification 上，
+    不能把 claim 的核验结果伪装成来源自身的核验。
+    """
+    legacy = legacy_projections(topic.claims or [])
     return {
+        "facts": legacy["facts"],
+        "opinions": legacy["opinions"],
+        "hypotheses": legacy["hypotheses"],
         "id": topic.id,
         "title": topic.title,
         "domain": topic.domain,
         "summary": topic.summary,
         "epigraph": topic.epigraph,
         "context": topic.context,
-        "question": topic.question,
-        "facts": topic.facts,
-        "opinions": topic.opinions,
-        "hypotheses": topic.hypotheses,
+        "question": topic.question or "",
+        "judgment_prompt": topic.judgment_prompt,
+        "claims": topic.claims or [],
         "stakeholders": topic.stakeholders,
         "options": topic.options,
         "stance_opposites": topic.stance_opposites,
+        "consideration_dimensions": topic.consideration_dimensions or [],
+        "feedback_note": topic.feedback_note or "",
+        "related_reading": topic.related_reading or [],
         "related_topic_ids": topic.related_topic_ids,
         "status": topic.status,
         "version": topic.version,
