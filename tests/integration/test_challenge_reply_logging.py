@@ -25,7 +25,7 @@ def test_challenge_logs_full_reply_before_parsing(client, seeded_topics, monkeyp
     monkeypatch.setattr(config, "LLM_CHALLENGE_JSON_MODE", json_mode)
     monkeypatch.setattr(config, "LLM_CHALLENGE_REPLY_LOG_DIR", tmp_path, raising=False)
     headers = register_user(client)["headers"]
-    sid = client.post("/api/sessions", json={"topic_id": "ai-proof"}, headers=headers).json()["id"]
+    sid = client.post("/api/sessions", json={"topic_id": "fx-binary"}, headers=headers).json()["id"]
     response = client.post(f"/api/sessions/{sid}/judgment", headers=headers,
                            json={"stance": "oppose", "reason": "独立写下的理由"})
 

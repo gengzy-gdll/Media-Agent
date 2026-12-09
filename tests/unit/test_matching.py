@@ -17,7 +17,7 @@ def clean_lobby(db):
 
 class TestAgentDebate:
     def test_agent_debate_flow_and_round_cap(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         r = client.post(
             "/api/debates",
@@ -69,7 +69,7 @@ class TestAgentDebate:
 
     def test_stance_after_same_requires_certainty(self, client, seeded_topics):
         """立场不变 → 必须回答支持程度变化。"""
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         did = client.post(
             "/api/debates",
@@ -92,7 +92,7 @@ class TestAgentDebate:
         assert same_ok.json()["certainty_after"] == "understand_other"
 
     def test_debate_message_blocked_for_others(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         owner = register_user(client)
         r = client.post(
             "/api/debates",
@@ -108,7 +108,7 @@ class TestAgentDebate:
 @pytest.mark.usefixtures("clean_lobby")
 class TestHumanMatching:
     def test_matching_prefers_opposite_stance(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         a = register_user(client)
         b = register_user(client)
         c = register_user(client)
@@ -168,7 +168,7 @@ class TestHumanMatching:
         assert any(item["type"] == "debate_end" for item in n2["items"])
 
     def test_same_user_cannot_match_itself(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         r1 = client.post(
             "/api/debates",
@@ -186,7 +186,7 @@ class TestHumanMatching:
         assert r2.json()["status"] == "waiting"
 
     def test_lobby_cancel_and_convert_to_agent(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         r = client.post(
             "/api/debates",
@@ -209,7 +209,7 @@ class TestHumanMatching:
         assert again.status_code == 409
 
     def test_lobby_cancel(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         r = client.post(
             "/api/debates",
@@ -231,7 +231,7 @@ class TestDebateDeadline:
 
     @staticmethod
     def _match_human(client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         a = register_user(client)
         b = register_user(client)
         ra = client.post(
@@ -249,7 +249,7 @@ class TestDebateDeadline:
         return a, b, rb.json()["debate"]["id"]
 
     def test_agent_deadline_is_30_minutes(self, client, seeded_topics):
-        topic_id = next(iter(seeded_topics.keys()))
+        topic_id = "fx-binary"
         u = register_user(client)
         r = client.post(
             "/api/debates",

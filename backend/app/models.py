@@ -1,8 +1,8 @@
 """数据模型（v2：账户体系 + 两立场 + 笃定度 + 通知）。
 
-隐私设计（docs/ETHICS.md，v2 起按用户新决策调整）：
-- 数据权限【默认开放】，用于生成统计、周报与画像；用户可在“我的-设置”中随时关闭，
-  关闭即删除对应数据；另有无条件删除全部记录的入口。
+隐私设计（docs/ETHICS.md，v3 起按用户新决策调整）：
+- 数据权限【默认关闭】，用户点进对应页面时分别同意开启（历史 / 统计 / 周报）；
+  可随时关闭，关闭即删除对应数据；另有无条件删除全部记录的入口。
 - 辩论消息仅在所有人类参与方都保留历史授权时保存。
 - 年龄段为可选字段，分组统计仅在样本达标时展示。
 """
@@ -62,14 +62,14 @@ class AuthToken(Base):
 
 
 class Consent(Base):
-    """数据权限（默认开放，可关闭；关闭即清理对应数据）。"""
+    """数据权限（默认关闭，按页面分别同意开启；关闭即清理对应数据）。"""
 
     __tablename__ = "consents"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    allow_history: Mapped[bool] = mapped_column(Boolean, default=True)
-    allow_weekly: Mapped[bool] = mapped_column(Boolean, default=True)
-    allow_stats: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_history: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_weekly: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_stats: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
@@ -85,13 +85,17 @@ class Topic(Base):
     context: Mapped[str] = mapped_column(Text, default="")
     question: Mapped[str] = mapped_column(Text, default="")  # 核心伦理问题（价值判断栏）
     epigraph: Mapped[str] = mapped_column(String(200), default="")  # 议题引言（艺术感）
-    facts: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source_ids": []}]
-    opinions: Mapped[list] = mapped_column(JSON, default=list)  # [{"label", "text"}]
-    hypotheses: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "note"}]
+    # 核验状态下沉到单条 claim（详见 topic_loader 的伦理硬约束）
+    claims: Mapped[list] = mapped_column(JSON, default=list)
+    # 预写挑战素材，按分组组织：澄清 / 反方 / 条件变化
+    challenge_groups: Mapped[list] = mapped_column(JSON, default=list)
+    judgment_prompt: Mapped[str] = mapped_column(Text, default="")
     stakeholders: Mapped[list] = mapped_column(JSON, default=list)  # [{"role", "interest"}]
-    options: Mapped[list] = mapped_column(JSON, default=list)  # [{"key", "label", "description"}]：支持/反对
+    options: Mapped[list] = mapped_column(JSON, default=list)
     stance_opposites: Mapped[dict] = mapped_column(JSON, default=dict)
-    challenge_script: Mapped[dict] = mapped_column(JSON, default=dict)
+    consideration_dimensions: Mapped[list] = mapped_column(JSON, default=list)  # 影响判断的考虑维度
+    feedback_note: Mapped[str] = mapped_column(Text, default="")  # 反馈页固定提示
+    related_reading: Mapped[list] = mapped_column(JSON, default=list)
     related_topic_ids: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|published|offline
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -103,7 +107,8 @@ class Topic(Base):
 
 
 class Source(Base):
-    """议题来源。verified=False 时前端显示“待核实”，Agent 不得据此下确定性结论。"""
+    """议题来源。核验状态已下沉到单条 claim（claims[].verification），
+    此处不再表达“整条来源是否可信”。verified 列仅为旧库兼容保留，接口不再暴露。"""
 
     __tablename__ = "sources"
 
@@ -112,7 +117,10 @@ class Source(Base):
     title: Mapped[str] = mapped_column(String(300))
     url: Mapped[str] = mapped_column(String(600), default="")
     source_type: Mapped[str] = mapped_column(String(32), default="news")  # official|news|paper|report|opinion
-    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    publisher: Mapped[str] = mapped_column(String(200), default="")
+    published_at: Mapped[str] = mapped_column(String(32), default="")
+    language: Mapped[str] = mapped_column(String(16), default="")
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)  # 已废弃：仅为旧库兼容
     checked_at: Mapped[str] = mapped_column(String(32), default="")
     note: Mapped[str] = mapped_column(String(300), default="")
 

@@ -35,6 +35,18 @@ def topic_stats(
         raise HTTPException(status_code=401, detail="分组统计需登录后查看")
     dist = aggregates.topic_distribution(db, topic_id, group_by=group_by)
     dist["options"] = topic.options
+    overall = dist["overall"]
+    dist["overall"]["hint"] = (
+        None
+        if overall["threshold_met"]
+        else f"样本少于 {config.STAT_MIN_SAMPLE} 人，暂不展示人数与百分比，避免反推个体"
+    )
+    for g in dist.get("groups", []):
+        g["hint"] = (
+            None
+            if g["threshold_met"]
+            else f"该分组样本不足 {config.STAT_MIN_SAMPLE} 人，暂不展示人数与百分比"
+        )
     return dist
 
 

@@ -7,7 +7,7 @@ import uuid
 import pytest
 
 from app import aggregates
-from app.models import Consent, Message, SessionRecord, User, utcnow
+from app.models import Consent, Message, SessionRecord, Topic, User, utcnow
 from tests.conftest import register_user
 
 
@@ -20,7 +20,7 @@ def make_user(db, age_group: str = "") -> User:
     )
     db.add(u)
     db.flush()
-    db.add(Consent(user_id=u.id))  # 默认全开
+    db.add(Consent(user_id=u.id, allow_history=True, allow_weekly=True, allow_stats=True))  # 已同意全部权限的用户
     db.commit()
     return u
 
@@ -50,18 +50,31 @@ def make_finished_session(db, user: User, topic_id: str, initial="support", fina
 
 @pytest.fixture()
 def topic_id(db, seeded_topics):
-    return next(iter(seeded_topics.keys()))
+    return "fx-binary"
+
+
+def clone_topic(db, base: str = "fx-binary") -> str:
+    """统计测试用独立议题，避免全库共享计数互相污染。"""
+    src = db.get(Topic, base)
+    tid = "stats-" + uuid.uuid4().hex[:8]
+    db.add(Topic(id=tid, title=src.title, domain=src.domain, summary=src.summary,
+                 context=src.context, claims=list(src.claims), options=list(src.options),
+                 challenge_groups=list(src.challenge_groups), status="published"))
+    db.commit()
+    return tid
 
 
 class TestRetention:
-    def test_default_open_keeps_everything(self, client, db, topic_id):
-        """v2：数据权限默认开放——完成后文本与立场都保留。"""
+    def test_default_closed_not_counted(self, client, db, topic_id):
+        """v3：数据权限默认关闭——未同意时判断不计入群体统计。"""
         u = make_user(db)
+        c = db.get(Consent, u.id)
+        c.allow_history = False
+        c.allow_stats = False
+        c.allow_weekly = False
+        db.commit()
         s = make_finished_session(db, u, topic_id)
-        row = db.query(Message).filter(Message.session_id == s.id).count()
-        assert row == 2
-        dist = aggregates.topic_distribution(db, topic_id)
-        assert dist["overall"]["n"] >= 1
+        assert s.id not in aggregates.consented_session_ids(db)
 
     def test_close_settings_purges_progressively(self, client, db, topic_id):
         u = make_user(db)
@@ -111,16 +124,102 @@ class TestStatistics:
             )
         db.commit()
         dist = aggregates.topic_distribution(db, topic_id)
-        assert dist["overall"]["threshold_met"] is False
-        assert dist["overall"]["n"] >= 3
-        assert dist["overall"]["certainty"]["more_certain"] >= 1
+        # stats-v1：不足门槛时只给桶，不给精确人数、切换数、少数人数与笃定度
+        overall = dist["overall"]
+        assert overall["threshold_met"] is False
+        assert overall["n"] is None and overall["n_bucket"] == "<10"
+        for key in ("switched", "no_judgment", "minority_count"):
+            assert overall[key] is None
+        assert overall["certainty"] == {}
 
         api = client.get(
             f"/api/stats/topics/{topic_id}?group_by=age_group", headers=viewer["headers"]
         ).json()
-        assert "groups" in api
+        assert {k: v for k, v in api["overall"].items() if k != "hint"} == overall
+        assert [g["group"] for g in api["groups"]]  # 分组骨架可以有
+        for g in api["groups"]:
+            # 但每组都只给桶，不给人数与百分比（避免按组相减反推）
+            assert g["n"] is None and g["n_bucket"] == "<10" and g["suppressed"] is True
+
+    def test_stats_v1_suppression_with_enough_samples(self, client, db, topic_id):
+        """n≥10：给出格子百分比；极小格被互补抑制，顶层精确数一并隐藏。"""
+        viewer = register_user(client)
+        topic_id = clone_topic(db)
+        for i in range(12):
+            u = make_user(db, age_group="23-30" if i < 8 else "18-22")
+            make_finished_session(
+                db, u, topic_id,
+                initial="support",
+                final="support" if i < 10 else "oppose",
+                changed=i >= 10,
+            )
+        db.commit()
+        api = client.get(
+            f"/api/stats/topics/{topic_id}?group_by=age_group", headers=viewer["headers"]
+        ).json()
+        overall = api["overall"]
+        assert overall["threshold_met"] is True and overall["n"] == 12
+        assert overall["n_bucket"] is None
+        # opposed 只有 2 人（0<2<3）：必须与最小的另一格一起被抑制
+        final_cells = {c["id"]: c for c in overall["groups"]["final"]["cells"]}
+        assert final_cells["oppose"]["suppressed"] is True
+        assert final_cells["oppose"]["percent"] is None
+        assert sum(1 for c in final_cells.values() if c["suppressed"]) >= 2
         group_names = [g["group"] for g in api["groups"]]
-        assert "23-30" in group_names
+        assert group_names == ["18-22", "23-30"]
+
+    def test_top_level_exact_numbers_suppressed_for_small_cells(self, client, db, topic_id):
+        """顶层 switched / minority_count 不能用于反推被隐藏的格子。"""
+        viewer = register_user(client)
+        topic_id = clone_topic(db)
+        for i in range(10):
+            u = make_user(db, age_group="23-30")
+            make_finished_session(
+                db, u, topic_id, initial="support",
+                final="oppose" if i == 0 else "support", changed=i == 0,
+            )
+        db.commit()
+        overall = client.get(
+            f"/api/stats/topics/{topic_id}", headers=viewer["headers"]
+        ).json()["overall"]
+        assert overall["threshold_met"] is True
+        assert overall["switched"] is None and overall["minority_count"] is None
+
+    def test_top_level_exact_numbers_suppressed_for_partially_hidden_group(self, client, db, topic_id):
+        """n≥10 但只有部分格子被隐藏时，组 suppressed 仍为 false，顶层精确数也不能泄露。
+
+        复现前端回放场景：n=20，初始/最终均为 support 12 / oppose 1 / undecided 7，
+        其中 oppose 与 undecided 被互补抑制隐藏，switched=10 会直接暴露隐藏格的差值。
+        """
+        viewer = register_user(client)
+        topic_id = clone_topic(db)
+        plan = [
+            ("support", "support", False, 7),
+            ("support", None, True, 5),      # support → 暂不判断
+            ("undecided", "support", True, 5),  # 暂不判断 → support
+            ("undecided", None, False, 2),
+            ("oppose", "oppose", False, 1),
+        ]
+        for initial, final, changed, times in plan:
+            for _ in range(times):
+                make_finished_session(
+                    db, make_user(db), topic_id,
+                    initial=initial, final=final, changed=changed,
+                )
+        db.commit()
+        overall = client.get(
+            f"/api/stats/topics/{topic_id}", headers=viewer["headers"]
+        ).json()["overall"]
+        assert overall["threshold_met"] is True and overall["n"] == 20
+        final_group = overall["groups"]["final"]
+        hidden = [c["id"] for c in final_group["cells"] if c["suppressed"]]
+        # 只藏了部分格子，组本身并不整体抑制——这正是旧实现的漏点
+        assert final_group["suppressed"] is False
+        assert hidden == ["oppose", "undecided"]
+        assert overall["switched"] is None
+        assert overall["no_judgment"] is None
+        assert overall["minority_count"] is None
+        assert overall["certainty"] == {}
 
     def test_group_requires_login(self, client, topic_id):
         r = client.get(f"/api/stats/topics/{topic_id}?group_by=age_group")
@@ -145,15 +244,16 @@ class TestStatistics:
         assert weekly["certainty_understand"] == 1
 
     def test_after_debate_distribution_defaults_to_initial_and_gender_group(self, client, db):
-        """辩论后立场分布：未辩论者沿用初始立场；性别分组时未披露者不计入。"""
-        from app.models import Topic
+        """辩论后立场分布（after_debate）：未辩论者沿用初始立场；性别分组时未披露者不计入。
+        stats-v1 抑制规则同样适用：样本不足 10 时不给人数。"""
+        from app.models import DebateParticipant, Debate
 
         topic_id = "t-" + uuid.uuid4().hex[:8]
         db.add(Topic(id=topic_id, title="测试议题", summary="s", context="c", question="q",
                      options=[{"key": "support", "label": "支持"}, {"key": "oppose", "label": "反对"}]))
         db.commit()
         viewer = register_user(client)
-        # 甲：初始 support，未参与辩论 → 辩论后按 support 计
+        # 甲：初始 support、重新判断 oppose，未记录辩论后立场 → 辩论后按 support 计
         jia = make_user(db, age_group="23-30")
         jia.gender = "female"
         make_finished_session(db, jia, topic_id, initial="support", final="oppose", changed=True)
@@ -161,35 +261,31 @@ class TestStatistics:
         yi = make_user(db, age_group="23-30")
         yi.gender = "male"
         make_finished_session(db, yi, topic_id, initial="oppose", final="oppose", changed=False)
-        # 丙：未披露性别 → 不进入性别分组
-        bing = make_user(db)
-        make_finished_session(db, bing, topic_id, initial="support", final="support", changed=False)
+        # 丙及另外 9 人：未披露性别、未辩论 → 沿用初始 support
+        for _ in range(10):
+            make_finished_session(db, make_user(db), topic_id, initial="support", final="support", changed=False)
         db.commit()
 
-        d = __import__("app.models", fromlist=["Debate"]).Debate(
-            id=uuid.uuid4().hex[:20], topic_id=topic_id, mode="human", status="finished",
-            max_rounds=3, finished_at=utcnow(),
-        )
+        d = Debate(id=uuid.uuid4().hex[:20], topic_id=topic_id, mode="human", status="finished",
+                   max_rounds=3, finished_at=utcnow())
         db.add(d)
         db.flush()
-        from app.models import DebateParticipant
-
         db.add(DebateParticipant(debate_id=d.id, side="A", kind="user", user_id=yi.id, nickname="乙", stance="oppose", stance_after="support"))
         db.add(DebateParticipant(debate_id=d.id, side="B", kind="user", user_id=jia.id, nickname="甲", stance="support", stance_after=""))
         db.commit()
 
         dist = aggregates.topic_distribution(db, topic_id)
-        # 甲（初始 support、未记录辩论后立场）→ support；乙（辩论后 support）→ support；丙（未辩论）→ support
-        assert dist["overall"]["final"]["support"] == 3
-        assert "oppose" not in dist["overall"]["final"]
+        after = {c["id"]: c for c in dist["overall"]["groups"]["after_debate"]["cells"]}
+        assert after["support"]["percent"] == 100
+        # 会话最终立场（重新判断）仍单独统计：甲、乙为 oppose（2 人 < 3，被抑制）
+        final = {c["id"]: c for c in dist["overall"]["groups"]["final"]["cells"]}
+        assert final["oppose"]["suppressed"] is True
 
         api = client.get(f"/api/stats/topics/{topic_id}?group_by=gender", headers=viewer["headers"]).json()
-        names = {g["group"] for g in api["groups"]}
-        assert "male" in names and "female" in names
-        # 丙未披露性别，不进入分组
-        assert sum(g["n"] for g in api["groups"]) == 2
-        # hint 已移除
-        assert "hint" not in api["overall"]
+        groups = {g["group"]: g for g in api["groups"]}
+        # 未披露性别者不进入分组；分组样本不足，只给桶
+        assert set(groups) == {"male", "female"}
+        assert all(g["n"] is None and g["n_bucket"] == "<10" for g in groups.values())
 
     def test_detail_stats_periods_and_opponent_switch(self, db, topic_id):
         u = make_user(db)

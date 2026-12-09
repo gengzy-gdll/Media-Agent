@@ -7,6 +7,9 @@
    验证用户拒绝简单二选一、要求补证据或提出局部让步时，反方路由与站位仍保持一致；
 3. 正反立场对称性（ETHICS.md 公平性要求）：验证同一议题在 support / oppose 两个方向下，
    系统提示词、任务允许集、轮数计数与对立站位绑定完全对称。
+
+合入合规分支后的调整：测试夹具 CONTENT_DIR 只含 fx-* 议题，原用的真实议题改为 fx-binary；
+轮数与状态断言按合规固定日程（C→CA→CC→CA→CC，初始判断即占第 1 轮）改写。
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ class TestPairedConditionHarness:
         ("topic_id", "stance", "opponent", "initial_reason", "before", "after", "hypothetical_reply"),
         [
             (
-                "scholarship-ai",
+                "fx-binary",
                 "support",
                 "oppose",
                 "只要所有拟拒申请都由人工全量复核，AI 初筛就能提效又不误伤。",
@@ -51,7 +54,7 @@ class TestPairedConditionHarness:
                 "在只抽查的假设下我会动摇，但原方案只要全量复核我仍支持。",
             ),
             (
-                "course-ai",
+                "fx-binary",
                 "support",
                 "oppose",
                 "基础编程课应该禁止 AI 代写，防止学生跳过拆解问题的训练。",
@@ -60,7 +63,7 @@ class TestPairedConditionHarness:
                 "如果改成不交记录就扣分，在这个假设下我觉得太严了，不过原议题里我还是倾向限制。",
             ),
             (
-                "ai-proof",
+                "fx-binary",
                 "oppose",
                 "support",
                 "人类读不懂证明过程就无法学到新方法，因此暂不算数学进步。",
@@ -128,7 +131,8 @@ class TestPairedConditionHarness:
         )
         assert r1.status_code == 200
         b1 = r1.json()
-        assert b1["state"] == "condition_change"
+        # 合规固定日程：初始判断即占用第 1 轮（澄清阶段），状态停在理由澄清
+        assert b1["state"] == "reason_clarification"
         assert b1["rounds_used"] == 1
         msg1 = b1["messages"][-1]
         assert f"本轮假设：{before} → {after}" in msg1["content"]
@@ -151,7 +155,7 @@ class TestPairedConditionHarness:
     ):
         """若模型误把假设中的局部让步当成改判，但引文不在原话中，后端必须拦截并降级。"""
         headers = register_user(client)["headers"]
-        sid = client.post("/api/sessions", json={"topic_id": "scholarship-ai", "max_rounds": 3}, headers=headers).json()["id"]
+        sid = client.post("/api/sessions", json={"topic_id": "fx-binary", "max_rounds": 3}, headers=headers).json()["id"]
         path = f"/api/sessions/{sid}"
 
         outputs = iter([
@@ -205,7 +209,7 @@ class TestNonBinaryObjectionHarness:
         self, client, seeded_topics, monkeypatch
     ):
         headers = register_user(client)["headers"]
-        sid = client.post("/api/sessions", json={"topic_id": "course-ai", "max_rounds": 2}, headers=headers).json()["id"]
+        sid = client.post("/api/sessions", json={"topic_id": "fx-binary", "max_rounds": 3}, headers=headers).json()["id"]
         path = f"/api/sessions/{sid}"
 
         clarify_options = [
@@ -266,19 +270,21 @@ class TestNonBinaryObjectionHarness:
         assert r1.status_code == 200
         b1 = r1.json()
         assert b1["state"] == "reason_clarification"
-        assert b1["rounds_used"] == 0
+        assert b1["rounds_used"] == 1  # 合规固定日程：初始判断占用第 1 轮
         assert b1["messages"][-1]["turn"]["options"] == clarify_options
 
         # 第 2 步：澄清之后，后端必须禁止再次连续 clarify / seek_evidence
         r2 = client.post(f"{path}/messages", json={"text": clarify_options[0]}, headers=headers)
         assert r2.status_code == 200
         b2 = r2.json()
-        assert "允许任务：challenge_reason, change_condition, recap" in calls[1]["system"]
+        # 合规固定日程：第 2 轮是反方挑战阶段，只允许 challenge_reason
+        assert "允许任务：challenge_reason" in calls[1]["system"]
+        assert "允许任务：challenge_reason, change_condition" not in calls[1]["system"]
         assert b2["state"] == "counter_argument"
-        assert b2["rounds_used"] == 1
+        assert b2["rounds_used"] == 2
         assert len(b2["messages"][-1]["turn"]["reply_branches"]) == 3
 
-        # 第 3 步：用户指出缺少数据 -> 允许 seek_evidence，返回 3 条 options 且不消耗额度
+        # 第 3 步：合规固定日程下第 3 轮是条件变化阶段，日程外的 seek_evidence 必须被拦截并降级
         r3 = client.post(
             f"{path}/messages",
             json={"text": "我也不知道大家会不会如实披露，这事没有数据没法直接下结论。"},
@@ -286,17 +292,16 @@ class TestNonBinaryObjectionHarness:
         )
         assert r3.status_code == 200
         b3 = r3.json()
-        assert b3["state"] == "reason_clarification"
-        assert b3["rounds_used"] == 1
-        assert b3["messages"][-1]["turn"]["task"] == "seek_evidence"
-        assert b3["messages"][-1]["turn"]["options"] == evidence_options
+        assert "允许任务：change_condition" in calls[2]["system"]
+        assert b3["degraded"] is True
+        assert "turn" not in b3["messages"][-1]
 
     def test_partial_concession_keeps_agent_on_original_counter_stance(
         self, client, seeded_topics, monkeypatch
     ):
         """用户做局部让步时，反方不可擅自切站位；若模型切错站位（且无改判引文），后端应拦截。"""
         headers = register_user(client)["headers"]
-        sid = client.post("/api/sessions", json={"topic_id": "course-ai", "max_rounds": 3}, headers=headers).json()["id"]
+        sid = client.post("/api/sessions", json={"topic_id": "fx-binary", "max_rounds": 3}, headers=headers).json()["id"]
         path = f"/api/sessions/{sid}"
 
         # 模拟模型在用户局部让步后发生站位漂移（把 agent_stance 错写成 support）
@@ -324,13 +329,13 @@ class TestNonBinaryObjectionHarness:
         body = r.json()
         assert "降级模式" in body["messages"][-1]["content"]
         assert "turn" not in body["messages"][-1]
-        assert body["rounds_used"] == 0
+        assert body["rounds_used"] == 1  # 合规固定日程：降级时初始判断同样占用第 1 轮
 
 
 class TestStanceSymmetryHarness:
     """正反立场对称性测试（对应 ETHICS.md 与 proposal.md 的公平性检查）。"""
 
-    @pytest.mark.parametrize("topic_id", ["scholarship-ai", "course-ai", "ai-proof"])
+    @pytest.mark.parametrize("topic_id", ["fx-binary", "fx-binary", "fx-binary"])
     def test_opposite_stances_get_symmetric_harness_contracts(
         self, client, seeded_topics, monkeypatch, topic_id
     ):
@@ -382,7 +387,8 @@ class TestStanceSymmetryHarness:
             }
 
         sup, opp = captured["support"], captured["oppose"]
-        assert sup["state"] == opp["state"] == "counter_argument"
+        # 合规固定日程：首轮处于理由澄清阶段，并计为第 1 轮
+        assert sup["state"] == opp["state"] == "reason_clarification"
         assert sup["rounds_used"] == opp["rounds_used"] == 1
         assert sup["branch_count"] == opp["branch_count"] == 3
         assert sup["agent_stance"] == "oppose"
