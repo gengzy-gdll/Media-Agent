@@ -13,7 +13,10 @@ from tests.conftest import register_user
 
 def test_challenge_receives_verified_material(client, seeded_topics, db, monkeypatch):
     topic = db.get(orchestrator.Topic, "scholarship-ai")
-    topic.facts = [*topic.facts, {"text": "试点误拒率未经核实。", "source_ids": ["s2"]}]
+    # 自己构造一条未核验来源，不依赖种子数据里某个来源的核验状态
+    db.add(orchestrator.Source(id="scholarship-ai::s-test-unverified", topic_id=topic.id,
+                               title="测试用未核验来源", verified=False))
+    topic.facts = [*topic.facts, {"text": "试点误拒率未经核实。", "source_ids": ["s-test-unverified"]}]
     db.commit()
     calls = []
     monkeypatch.setattr(orchestrator.config, "LLM_ENABLED", True)
@@ -31,6 +34,7 @@ def test_challenge_receives_verified_material(client, seeded_topics, db, monkeyp
         assert all(f"F{i}" not in system for i in (1, 2, 4))
     finally:
         topic.facts = topic.facts[:-1]
+        db.delete(db.get(orchestrator.Source, "scholarship-ai::s-test-unverified"))
         db.commit()
 
 
@@ -443,14 +447,22 @@ class TestTopicVisibility:
             keys = {o["key"] for o in t["options"]}
             assert keys == {"support", "oppose"}
 
-    def test_topic_detail_layers(self, client, seeded_topics):
+    def test_topic_detail_layers(self, client, seeded_topics, db):
         topic_id = next(iter(seeded_topics.keys()))
-        t = client.get(f"/api/topics/{topic_id}").json()
-        assert t["facts"] and t["opinions"] and "hypotheses" in t
-        assert "epigraph" in t
-        assert isinstance(t["sources"], list) and t["sources"]
-        assert any(s["verified"] for s in t["sources"])
-        assert any(not s["verified"] for s in t["sources"])
+        # 接口应原样返回两种核验状态；自己构造一条未核验来源，不依赖种子数据
+        db.add(orchestrator.Source(id=f"{topic_id}::s-test-unverified", topic_id=topic_id,
+                                   title="测试用未核验来源", verified=False))
+        db.commit()
+        try:
+            t = client.get(f"/api/topics/{topic_id}").json()
+            assert t["facts"] and t["opinions"] and "hypotheses" in t
+            assert "epigraph" in t
+            assert isinstance(t["sources"], list) and t["sources"]
+            assert any(s["verified"] for s in t["sources"])
+            assert any(not s["verified"] for s in t["sources"])
+        finally:
+            db.delete(db.get(orchestrator.Source, f"{topic_id}::s-test-unverified"))
+            db.commit()
 
 
 class TestFullSessionFlow:
