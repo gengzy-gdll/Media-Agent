@@ -4,7 +4,7 @@
   "title": "AI 完成的人类无法理解的数学证明，是否仍是科学进步？",
   "domain": "tech",
   "summary": "AI 系统在 IMO 级别数学题上达到银牌水平，证明以形式化语言写成、机器可验证，但绝大多数人读不懂。“验证为真”与“人类理解”之间出现了裂缝。",
-  "context": "2024 年 7 月，DeepMind 报告其系统 AlphaProof 与 AlphaGeometry 在国际数学奥林匹克（IMO）级别的 6 道题中解出 4 道，总分 28/42，达到银牌选手水平。AlphaProof 在形式化语言 Lean 中生成证明：每一步都可被计算机严格校验，但完整证明对绝大多数人（包括多数数学家）而言难以阅读。",
+  "context": "2024 年 7 月，DeepMind 报告其系统 AlphaProof 与 AlphaGeometry 2 在国际数学奥林匹克（IMO）2024 的 6 道题中解出 4 道，总分 28/42，达到银牌选手水平。当年金牌线为 29 分，609 名参赛选手中有 58 人达到金牌线。AlphaProof 解出两道代数题和一道数论题，其中包括当年只有 5 名参赛选手解出的最难题；AlphaGeometry 2 在 19 秒内证明了几何题；两道组合题未被解出。答案由 IMO 2024 题目选择委员会主席 Joseph Myers 和菲尔兹奖得主 Timothy Gowers 按 IMO 评分规则评分。\n\nAlphaProof 的工作方式是：先用一个经过微调的 Gemini 模型把自然语言题目翻译成形式化语言 Lean，再由系统在 Lean 中搜索证明步骤，每一个找到并被验证的证明都会反过来强化语言模型。训练过程中，系统在数周内证明了或证伪了数百万道题目。Lean 是 2013 年由微软研究院的 Leonardo de Moura 发起的开源项目，既是一门函数式编程语言，也是一个交互式定理证明器；在 Lean 中写成的证明，每一步都由计算机检查，不存在“看起来对但实际有漏洞”的中间步骤。\n\n形式化证明的特点是：机器可以完整验证，但人读起来很困难。一份 Lean 证明通常由几十到几百行代码组成，充满引理名称、类型标注和重写步骤，与数学论文中“设……则……由此得……”的叙述方式差别很大。AlphaProof 为 IMO 2024 生成的证明已经公开，但根据 DeepMind 的描述，完整证明“对绝大多数人（包括多数数学家）而言难以阅读”。这并不意味着证明本身不正确——Lean 的内核已经确认了每一步——而是说，没有一个人类读者能在合理的时间内把整份证明在脑中重建出来。\n\n2025 年 7 月，DeepMind 宣布其 Gemini Deep Think 系统在 IMO 2025 中解出 6 道题中的 5 道，得 35 分，达到金牌水平，且答案由 IMO 协调员按与学生相同的标准正式评分。与 2024 年不同，Gemini Deep Think 生成的是自然语言证明，不需要先把题目翻译成 Lean。IMO 主席 Gregor Dolinar 评价这些解答“清晰、准确，大多易于跟随”。OpenAI 也在同期报告其实验模型在 IMO 2025 中获得金牌分数。2025 年 11 月，AlphaProof 的方法论文在《自然》杂志发表。\n\n这两条技术路线的区别，正好对应本议题的核心。自然语言证明可以被人类阅读，但其中可能包含“看似合理但实际错误”的步骤，需要人类读者逐句审查；形式化证明可以被机器彻底验证，但人类难以阅读。当一条证明长到没有人能完整读懂时，“它是正确的”这一判断就完全依赖于验证程序本身和形式化过程本身——前者是 Lean 内核，后者是把自然语言题目翻译成 Lean 的那一步。如果翻译环节遗漏了题目的某个条件，机器验证的就不是原来的题目。\n\n数学界对此的看法并不一致。一种观点认为，数学的进步在于得到可验证的定理，理解可以事后补上——历史上四色定理在 1976 年首次被计算机辅助证明时，也曾因“没有人能检查全部计算”而引发争议，但后来被广泛接受，并且最终出现了更简洁的证明。另一种观点认为，证明的价值不仅在于确认结论，还在于它揭示的“为什么”：一个新的证明往往带来新的概念、新的方法，这些才是后续研究的工具；一个没有人能读懂的证明，无法提供这样的工具。持这一观点的数学家主张，AI 生成的证明应当被视为“待解释的原始材料”，而不是已完成的研究成果。\n\n与之相关的实践变化已经开始。形式化数学社区 Mathlib 的规模在过去几年快速增长，越来越多的经典定理被翻译成 Lean；一些数学家开始把形式化作为检查自己证明的手段；也有数学家在公开讨论中提出，未来对数学家的评价标准可能需要从“发表了多少定理”转向“能解释多少定理”。同时，自然语言大模型生成的“证明”中出现了大量看似完整、实则有误的文本，这使得“由人来读懂”反而成了区分真伪的手段之一。",
   "question": "机器验证为真，但没有人能读懂这个证明。当“验证”与“理解”分离，科学共同体的进步是否只剩下结果的堆积？什么才算科学进步？",
   "judgment_prompt": "AI 完成的人类难以理解的数学证明，是否仍应被视为科学进步？请选择最接近你当前判断的一项。",
   "stakeholders": [
@@ -352,7 +352,7 @@
     "course-ai"
   ],
   "status": "draft",
-  "version": 6,
+  "version": 7,
   "reviewer": "",
   "review_note": "v4：按契约 v0 升级为 claims/challenge_groups/judgment_prompt；事实核验为 pending，待人工审核人确认后置 verified 再发布。",
   "sources": [
@@ -375,6 +375,17 @@
       "published_at": null,
       "checked_at": "2026-12-02",
       "language": "en"
+    },
+    {
+      "id": "s3",
+      "title": "Advanced version of Gemini with Deep Think officially achieves gold-medal standard at the IMO（DeepMind 官方博客，2025-07）",
+      "url": "https://deepmind.google/blog/advanced-version-of-gemini-with-deep-think-officially-achieves-gold-medal-standard-at-the-international-mathematical-olympiad",
+      "publisher": "Google DeepMind",
+      "source_type": "official",
+      "published_at": "2025-07",
+      "checked_at": "2026-12-09",
+      "language": "en",
+      "note": "IMO 2025 金牌结果；自然语言证明；含 IMO 主席评语"
     }
   ]
 }

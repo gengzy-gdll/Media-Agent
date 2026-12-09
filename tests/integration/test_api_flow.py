@@ -22,12 +22,15 @@ def _verify_fact_key(db):
 
 def test_challenge_receives_verified_material(client, seeded_topics, db, monkeypatch):
     topic, original = _verify_fact_key(db)
+    # 自己构造一条来源给待核实 claim 引用，不依赖种子/夹具里某个来源的状态（lsw 4c5128a 思路）
+    db.add(orchestrator.Source(id="fx-binary::s-test-unverified", topic_id=topic.id,
+                               title="测试用未核验来源", verified=False))
     topic.claims = [
         *topic.claims,
         {"id": "fact-scene", "kind": "fact", "text": "情境设定：资助中心先用 AI 排序。",
          "verification": "not_applicable", "source_refs": []},
         {"id": "fact-pending", "kind": "fact", "text": "试点误拒率未经核实。",
-         "verification": "pending", "source_refs": [{"source_id": "s2"}]},
+         "verification": "pending", "source_refs": [{"source_id": "s-test-unverified"}]},
     ]
     db.commit()
     calls = []
@@ -46,6 +49,7 @@ def test_challenge_receives_verified_material(client, seeded_topics, db, monkeyp
         assert all(f"F{i}" not in system for i in (2, 3, 4))
     finally:
         topic.claims = original
+        db.delete(db.get(orchestrator.Source, "fx-binary::s-test-unverified"))
         db.commit()
 
 
@@ -546,6 +550,24 @@ class TestTopicVisibility:
         for src in t["sources"]:
             assert "verified" not in src and "::" not in src["id"]
             assert {"publisher", "published_at", "language"} <= src.keys()
+
+    def test_topic_detail_returns_injected_source(self, client, seeded_topics, db):
+        """lsw 4c5128a：自己构造一条未核验来源，不依赖种子数据。
+        合规版：接口原样返回该来源，但来源级 verified 已废弃、不对外暴露。"""
+        topic_id = next(iter(seeded_topics.keys()))
+        db.add(orchestrator.Source(id=f"{topic_id}::s-test-unverified", topic_id=topic_id,
+                                   title="测试用未核验来源", verified=False))
+        db.commit()
+        try:
+            t = client.get(f"/api/topics/{topic_id}").json()
+            assert t["facts"] is not None and "opinions" in t and "hypotheses" in t
+            assert "epigraph" in t
+            injected = [s for s in t["sources"] if s["id"] == "s-test-unverified"]
+            assert len(injected) == 1 and injected[0]["title"] == "测试用未核验来源"
+            assert all("verified" not in s for s in t["sources"])
+        finally:
+            db.delete(db.get(orchestrator.Source, f"{topic_id}::s-test-unverified"))
+            db.commit()
 
 
 class TestFullSessionFlow:
