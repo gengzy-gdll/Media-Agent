@@ -276,7 +276,7 @@
   }
 
   /* ---------------- 路由 ---------------- */
-  function route() {
+  function route(sessionResponse) {
     stopTimers();
     const hash = location.hash || "#/";
     const [pathPart] = hash.split("?");
@@ -294,7 +294,7 @@
     const pages = {
       "": pageHome,
       topic: () => pageTopic(parts[1], parts[2]),
-      session: () => pageSession(parts[1]),
+      session: () => pageSession(parts[1], sessionResponse?.id === parts[1] ? sessionResponse : undefined),
       debates: pageDebates,
       debate: () => pageDebate(parts[1]),
       stats: () => (sub ? pageStatsSub(pathPart.replace(/^#\/stats\/?/, ""), hashQuery()) : pageStats()),
@@ -421,7 +421,16 @@
           <div class="prose q-text q-question">${esc(t.question || "")}</div>
           <div class="prose q-text q-repeat">${esc(t.title)}</div>
           <div class="stance-stage compact judge" id="stance-stage">${stanceStageHtml(t, "", true)}</div>
-          <p class="faint judge-hint" id="judge-hint"></p>
+          <form id="initial-judgment-form" hidden>
+            <label class="field"><span>初始理由（可选）</span>
+              <textarea id="reason-input" maxlength="1000"></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary" id="btn-start" disabled>开始判断</button>
+          </form>
+          <p class="faint judge-hint" id="judge-hint">
+            <span id="judge-status" role="status"></span>
+            <a id="continue-judgment" hidden>继续判断</a>
+          </p>
         </div>
 
         <div class="layer" data-sec="wall">
@@ -457,40 +466,93 @@
     document.querySelectorAll("#sec-tabs .sec-tab").forEach((b) => { b.onclick = () => showSec(b.dataset.sec); });
     showSec(openSec === "wall" ? "wall" : "context");
 
-    // 立场选择
-    // 议题判断：点选立场即记录，不弹任何内容；辩论只从辩论广场进入
     const stage = document.getElementById("stance-stage");
-    if (S.user) {
-      API.myStats().then((m) => {
-        const last = (m.sessions || []).find((x) => x.topic_id === t.id);
-        if (last && last.initial_stance) {
-          const c = stage.querySelector(`[data-key="${last.initial_stance}"]`);
-          if (c) selectStanceCard(stage, c);
-          stage.classList.add("locked");
-          hint.textContent = `你已选择「${stanceLabel(t, last.initial_stance)}」，选择不可更改`;
-          if (!last.finished) hint.insertAdjacentHTML("beforeend", ` · <a href="#/session/${esc(last.id)}">继续讨论 ›</a>`);
-          hint.classList.add("locked");
-          stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
-        }
-      }).catch(() => {});
-    }
+    const cards = stage.querySelectorAll(".stance-card");
+    const form = document.getElementById("initial-judgment-form");
+    const input = document.getElementById("reason-input");
+    const start = document.getElementById("btn-start");
     const hint = document.getElementById("judge-hint");
-    stage.querySelectorAll(".stance-card").forEach((card) => {
-      card.onclick = async () => {
-        if (!requireAuth("记录判断前请先登录")) return;
-        const key = card.dataset.key;
-        try {
-          const s = await API.createSession(t.id, { intensity: "balanced" });
-          await API.judgment(s.id, key, "");
-          selectStanceCard(stage, card);
-          stage.classList.add("locked");
-          stage.querySelectorAll(".stance-card").forEach((x) => { x.onclick = null; });
-          // 合规：判断之后的理由澄清 / 反方挑战 / 重新判断仍在会话页完成（可随时退出）
-          if (hint) hint.innerHTML = `已记录你的判断 · <a href="#/session/${esc(s.id)}">继续：理由澄清与反方挑战 ›</a>`;
-          toast("已记录你的判断", "ok");
-        } catch (e) { handleErr(e); }
+    const status = document.getElementById("judge-status");
+    const resume = document.getElementById("continue-judgment");
+    let picked = "";
+    let sessionId;
+    let checkingHistory = Boolean(S.user);
+    let needsHistory = checkingHistory;
+    let submitting = false;
+
+    async function loadJudgmentHistory() {
+      const { sessions = [] } = await API.myStats();
+      const topicSessions = sessions.filter((session) => session.topic_id === t.id);
+      const judged = topicSessions.filter((session) => session.initial_stance);
+      const existing = judged.find((session) => !session.finished) || judged[0];
+      needsHistory = false;
+      if (!existing) {
+        sessionId = topicSessions.find((session) => session.state === "initial_judgment")?.id;
+        return;
+      }
+      const selectedCard = [...cards].find((card) => card.dataset.key === existing.initial_stance);
+      if (selectedCard) selectStanceCard(stage, selectedCard);
+      form.hidden = true;
+      stage.classList.add("locked");
+      hint.classList.add("locked");
+      status.textContent = `你已选择「${stanceLabel(t, existing.initial_stance)}」`;
+      cards.forEach((card) => { card.onclick = null; });
+      if (!existing.finished) {
+        resume.href = `#/session/${existing.id}`;
+        resume.hidden = false;
+      }
+    }
+
+    if (checkingHistory) {
+      loadJudgmentHistory().catch(() => {}).finally(() => {
+        checkingHistory = false;
+        start.disabled = form.hidden;
+      });
+    }
+
+    cards.forEach((card) => {
+      card.onclick = () => {
+        if (submitting || !requireAuth("开始判断前请先登录")) return;
+        picked = card.dataset.key;
+        selectStanceCard(stage, card);
+        form.hidden = false;
+        start.disabled = checkingHistory;
       };
     });
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (start.disabled || submitting || !picked || !requireAuth("开始判断前请先登录")) return;
+      const topicRoute = location.hash;
+      submitting = true;
+      start.disabled = true;
+      input.readOnly = true;
+      status.textContent = "正在生成反方回应…";
+      let response;
+      try {
+        if (needsHistory) {
+          await loadJudgmentHistory();
+          if (form.hidden) return;
+        }
+        sessionId ||= (await API.createSession(t.id, { intensity: "balanced" })).id;
+        response = await API.judgment(sessionId, picked, input.value.trim());
+      } catch (e) {
+        needsHistory = !sessionId;
+        response = sessionId && (!e.status || e.status === 409)
+          && await API.session(sessionId).catch(() => null);
+        if (!response || response.state === "initial_judgment") {
+          submitting = false;
+          start.disabled = false;
+          input.readOnly = false;
+          status.textContent = "";
+          handleErr(e);
+          return;
+        }
+      }
+      if (form.isConnected && location.hash === topicRoute) {
+        history.pushState(null, "", `#/session/${sessionId}`);
+        route(response);
+      }
+    };
 
     // 观点墙
     document.querySelectorAll("[data-like]").forEach((btn) => {
